@@ -1,0 +1,52 @@
+name: B5 Package Gate
+
+on:
+  push:
+    branches: [cross-v1]
+    paths:
+      - 'cross/scripts/package-*.sh'
+      - 'cross/scripts/package-win.ps1'
+      - 'cross/src/AiLauncher.App/**'
+      - '.github/workflows/b5-package.yml'
+  workflow_dispatch:
+
+jobs:
+  windows-msix:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish App (win-x64, warnaserror)
+        shell: pwsh
+        run: |
+          dotnet publish cross/src/AiLauncher.App/AiLauncher.App.csproj -c Release -r win-x64 --self-contained true -warnaserror -o cross/artifacts/app-win-x64 --nologo -v q
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Package MSIX (makeappx, no Wine)
+        shell: pwsh
+        run: ./cross/scripts/package-win.ps1
+      - name: Verify MSIX artifact
+        shell: pwsh
+        run: |
+          $f = "cross/artifacts/ai-launcher-cross-win-x64.msix"
+          if (-not (Test-Path $f) -or (Get-Item $f).Length -le 0) { throw "MSIX missing or empty" }
+          Write-Host "MSIX: $((Get-Item $f).Length) bytes"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-launcher-cross-win-x64-msix
+          path: cross/artifacts/ai-launcher-cross-win-x64.msix
+
+  mac-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Linux tar.gz packaging (no mac tools needed)
+        shell: bash
+        run: |
+          dotnet publish cross/src/AiLauncher.App/AiLauncher.App.csproj -c Release -r linux-x64 --self-contained true -o cross/artifacts/app-linux-x64 --nologo -v q
+          bash cross/scripts/package-linux.sh
+          tar -tzf cross/artifacts/ai-launcher-cross-linux-x64.tar.gz | head -5
