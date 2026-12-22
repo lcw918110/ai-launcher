@@ -1,0 +1,111 @@
+name: Windows WSL rsync gate
+
+# Unattended WSL rsync comparison on windows-latest.
+# Probe (windows-wsl-probe.yml) established: WSL 3.0.5 + kernel + both Windows
+# features are enabled, but NO distro is installed. So this gate installs
+# Ubuntu 24.04 via the web downloader, then runs the same rsync cases used
+# for cwRsync in windows-stage0-gate.ps1.
+# ASCII-only PowerShell source on purpose (PS 5.1 UTF-8/BOM issue).
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - cross-v1
+    paths:
+      - '.github/workflows/windows-wsl-gate.yml'
+      - 'gate/wsl-rsync-gate.sh'
+
+jobs:
+  wsl-gate:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Ubuntu 24.04 and ensure rsync
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Continue"
+          $out = Join-Path $env:GITHUB_WORKSPACE "wsl-gate-result.txt"
+          function P($s) { Write-Host $s; Add-Content -Path $out -Value $s -Encoding UTF8 }
+          "" | Set-Content -Path $out -Encoding UTF8
+
+          P "=== WSL gate setup $(Get-Date -Format o) ==="
+          P "OS: $([System.Environment]::OSVersion.VersionString)"
+
+          $list = (& wsl.exe -l -v 2>&1 | Out-String)
+          if ($list -match "Ubuntu-24.04") {
+              P "Ubuntu-24.04 already installed"
+          } else {
+              P "Installing Ubuntu-24.04 (--web-download, no launch)..."
+              & wsl.exe --install -d Ubuntu-24.04 --no-launch --web-download 2>&1 | Out-String | Write-Host
+              P "wsl --install exit=$LASTEXITCODE"
+              Start-Sleep -Seconds 10
+          }
+          $check = (& wsl.exe -l -v 2>&1 | Out-String)
+          P "distros: $($check -replace "`0", '')"
+
+          $hasRsync = (& wsl.exe -d Ubuntu-24.04 -- bash -c "rsync --version 2>/dev/null | head -1" 2>&1 | Out-String).Trim()
+          P "rsync before ensure: ${hasRsync}"
+          if (-not $hasRsync -or $hasRsync -notmatch "rsync\s+version") {
+              P "Installing rsync inside WSL..."
+              & wsl.exe -d Ubuntu-24.04 -- bash -c "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq rsync" 2>&1 | Out-String | Write-Host
+              P "apt install exit=$LASTEXITCODE"
+          }
+          $ver = (& wsl.exe -d Ubuntu-24.04 -- bash -c "rsync --version 2>/dev/null | head -1" 2>&1 | Out-String).Trim()
+          P "rsync after ensure: ${ver}"
+
+      - name: Run WSL rsync gate
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Continue"
+          $out = Join-Path $env:GITHUB_WORKSPACE "wsl-gate-result.txt"
+          function P($s) { Write-Host $s; Add-Content -Path $out -Value $s -Encoding UTF8 }
+
+          function To-WslPath([string]$p) {
+              $p = $p -replace '\\', '/'
+              if ($p -match '^([A-Za-z]):/(.*)$') {
+                  return "/mnt/$($matches[1].ToLowerInvariant())/$($matches[2])"
+              }
+              return $p
+          }
+
+          $work = Join-Path $env:TEMP "ai-launcher-wsl-stage0"
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $workWsl = To-WslPath $work
+          $scriptWsl = To-WslPath (Join-Path $env:GITHUB_WORKSPACE "gate/wsl-rsync-gate.sh")
+          P "work (wsl): $workWsl"
+          P "script (wsl): $scriptWsl"
+
+          & wsl.exe -d Ubuntu-24.04 -- bash $scriptWsl $workWsl 2>&1 | Out-String | Write-Host
+          $gateExit = $LASTEXITCODE
+          P "wsl gate exit=$gateExit"
+
+          $rs = Join-Path $work "wsl-rsync-result.txt"
+          if (Test-Path $rs) {
+              P "--- WSL rsync evidence ---"
+              Get-Content $rs -Encoding UTF8 | ForEach-Object { P $_ }
+              Copy-Item $rs (Join-Path $env:GITHUB_WORKSPACE "wsl-rsync-result.txt") -Force
+          } else {
+              P "FAIL | wsl rsync result file missing"
+          }
+
+          if ($gateExit -ne 0) { exit 1 }
+
+      - name: Write job summary
+        if: always()
+        shell: powershell
+        run: |
+          foreach ($f in @("wsl-gate-result.txt", "wsl-rsync-result.txt")) {
+              if (Test-Path $f) { Get-Content $f | Add-Content -Path $env:GITHUB_STEP_SUMMARY }
+          }
+
+      - name: Upload WSL gate evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-wsl-gate-result
+          path: |
+            wsl-gate-result.txt
+            wsl-rsync-result.txt
+          if-no-files-found: warn
