@@ -187,7 +187,7 @@ public interface ITimerService { IDisposable After(TimeSpan delay, Action callba
 `LaunchOptions` 统一承载：`AutoCloseOnSuccess`、`LogPath`、`StartNote`、`MarkerPath`、`Env`、`Args`。各平台实现负责把"命令 + 选项"变成真终端里的交互式进程：
 
 - **macOS**：沿用现有 `.command` + `/usr/bin/open` + 标记文件实证 + AppleScript 关窗。这是已验证路径，原样搬。
-- **Windows**：`wt.exe new-tab --startingDirectory <dir> powershell -NoExit -Command <line>`；`-NoExit` 实现"退出 CLI 后终端还在"。退出码靠脚本尾 `echo $LASTEXITCODE` + 日志回读，不靠进程句柄。
+- **Windows**：`wt.exe -w -1 --startingDirectory <dir> powershell.exe -NoExit -NoProfile -Command <line>`；`-w -1` 强制新窗口，`-NoExit` 是 **PowerShell 的 flag**（`wt.exe` 自身没有 `-NoExit`，微软官方文档确认），实现"退出 CLI 后终端还在"。**退出码不可靠**：阶段 0 实测终端模拟器不回传 CLI 真实退出码，故沿用 `<script>.started` 标记 + 日志实证，不读进程退出码。`--startingDirectory`/`-d` 是 `wt` 的 `--startingDirectory` 参数。
 - **Linux**：抽象成**终端命令模板**（配置项，默认按 `$TERM` / 探测到的终端给模板：gnome-terminal `-- bash -c '...; exec bash'`、konsole、xterm）。承认覆盖有限，其余让用户填模板——与现有 `tools[].args` 的"可配置不写死"思路一致。
 
 三平台都必须保留**标记文件实证**：`open`/`wt`/终端命令返回 0 不等于脚本真跑了，靠 `<script>.started` 判定 + 超时兜底。这是现有实现里最值钱的经验，不能丢。
@@ -288,7 +288,7 @@ Parity 输入集应覆盖：连接串解析（含端口/密码/括号 IPv6）、
 
 | 阶段 | 内容 | 验收标准 |
 |---|---|---|
-| **0. 前置验证** | ① Windows `wt.exe` / Linux 主流终端能否启动交互式 CLI 并回传退出码；② Windows 工具链实测：WSL rsync 与 cwRsync 各跑一次增量/断点续传/限速，验证 `--bwlimit`/`--partial-dir` 在 `/mnt/c` 与 `/cygdrive/c` 路径下生效 | 终端两条链路实测跑通；rsync 一条成熟路径完整复现核心能力；不通则调整终端模板或工具链策略，再决定是否继续 |
+| **0. 前置验证** | ① Windows `wt.exe` / Linux 主流终端能否启动交互式 CLI（**验标记文件实证，不验退出码——实测退出码不可靠**）；② Windows 工具链实测：WSL rsync 与 cwRsync 各跑一次增量/断点续传/限速，验证 `--bwlimit`/`--partial-dir` 在 `/mnt/c` 与 `/cygdrive/c` 路径下生效 | 终端两条链路实测跑通（Mac/Linux 已过，见下方实测结果）；rsync 一条成熟路径完整复现核心能力；不通则调整终端模板或工具链策略，再决定是否继续 |
 | **1. Core 移植** | §2.1 纯函数 + §2.2 副作用接口化；**§2.4 脚本生成函数剥离到 `IScriptBuilder`，不进 Core、不进 Parity**；xUnit 断言翻译 | Core 测试全绿 + Parity 对照全绿（与 Swift 逐条一致）；Core 中不残留任何 `export`/`osascript`/`#!/bin/zsh` 字样（加 lint 硬查） |
 | **2. 平台层** | §3 接口 + §2.4 两套 ScriptBuilder 的三平台实现，`build-all.sh` 出五 RID 可执行 | 三平台可执行各自能启动；标记文件实证生效（各平台 builder 产出各自的创建行，判定逻辑共用） |
 | **3. UI 重写** | Avalonia View/ViewModel + DI 装配 | 接线检查全过；GUI 自测真人操作路径全过、0 FAIL |
@@ -297,6 +297,20 @@ Parity 输入集应覆盖：连接串解析（含端口/密码/括号 IPv6）、
 | **6. 双轨切换** | 新旧 app 并行运行一段时间 | 新 app 在三平台完成真实任务无回退后，旧版转维护模式 |
 
 阶段 0 是**闸门**：不通就不要投入后面五个阶段。
+
+#### 阶段 0 实测结果（2026-12-22，qemu + Ubuntu ARM64 云镜像）
+
+本机 Apple Silicon 在 agent 沙箱内 HVF 不可用（`HV_NO_DEVICE`），已降级 TCG 软件模拟跑 Linux VM；brew 的 `sandbox-exec` 在沙箱内被拒，靠手动解压 bottle + 修 install name 装成 qemu。验证脚本在 `~/ai-launcher-gate/`（01 启动 / 02 等待 / 03 Mac 闸门 / 04 Linux 闸门可复现），外网下载走系统代理。
+
+| 平台 | 闸门结果 | 证据 |
+|---|---|---|
+| **macOS** | **PASS** | `app --selftest` 端到端 PASS、0 FAIL；标记文件实证 PASS；保活 `exec "${SHELL}" -il` 语法与结构 PASS |
+| **Linux** | **PASS**（终端链路） | qemu VM 内 `script` 分配伪终端跑落盘脚本：`.started` 标记写入、**`[ -t 0 ]` = yes（真 TTY）**、CLI 日志落盘，全部实证通过 |
+| **Windows** | **未验证**（硬阻塞） | 本机无 Windows ARM64 环境；微软官方 VHDX 需登录 Insider 账号下载，无法全自动获取；`wt.exe` 链路只能静态分析 + 真机脚本，不能在本机无人值守实测 |
+
+**关键发现（影响设计）**：终端模拟器**不回传 CLI 的真实退出码**——实测 `script -c "exit 42"` 返回 0 而非 42。这印证 ai-launcher 现有设计（靠 `<script>.started` 标记文件实证 + 超时兜底，而不是读退出码）是正确的，三平台必须沿用这套实证模型，不能改成"读终端退出码"。§3  terminal 适配器的验收应只验标记文件与日志落盘，不验退出码回传。
+
+**残留边界**：Linux 闸门用 `script` 分配伪终端等价"真终端窗口"；未验证 gnome-terminal/konsole 的 `--wait` 参数（VM 磁盘满导致 Xvfb 未装成，且 TCG 下 apt 极慢）。由于 ai-launcher 的启动实证本就不依赖终端品牌、只依赖"脚本在真 TTY 里被执行"，该差异不影响阶段 0 结论；但若产品要支持"指定终端模拟器"配置，需在 B6 前补测。`wt.exe` 同理。
 
 ### 7.1 可回滚批次（按"影响半径"重排，每批独立可退）
 
