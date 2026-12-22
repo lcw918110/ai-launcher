@@ -308,13 +308,13 @@ Parity 输入集应覆盖：连接串解析（含端口/密码/括号 IPv6）、
 |---|---|---|
 | **macOS** | **PASS** | `app --selftest` 端到端 PASS、0 FAIL；标记文件实证 PASS；保活 `exec "${SHELL}" -il` 语法与结构 PASS |
 | **Linux** | **PASS**（终端链路） | qemu VM 内 `script` 分配伪终端跑落盘脚本：`.started` 标记写入、**`[ -t 0 ]` = yes（真 TTY）**、CLI 日志落盘。冷启动（`gate/01-boot-vm.sh` + `02`）已复跑验证 |
-| **Windows** | **PASS**（真机 runner） | GitHub Actions `windows-latest`（Windows NT 10.0.26100）run `50965047262`：`wt.exe` 找到且 1s 内写出标记、`TTY=yes`、CLI 日志落盘；内置 `ssh.exe` 在 `C:\Windows\System32\OpenSSH`；cwRsync 6.5.0 SHA256 校验一致；rsync 首轮 1MB 限速 2.2s、第二轮传输 0 文件（增量）、`--partial-dir` 预置半文件后续传 SHA256 一致 |
+| **Windows** | **PASS**（真机 runner） | GitHub Actions `windows-latest`（Windows NT 10.0.26100）run `50967425445`（一键编排复跑）：`wt.exe` 找到且 1s 内写出标记、`TTY=yes`、CLI 日志落盘；内置 `ssh.exe` 在 `C:\Windows\System32\OpenSSH`；cwRsync 6.5.0 SHA256 校验一致；rsync 首轮 1MB 限速 2.2s、第二轮传输 0 文件（增量）、`--partial-dir` 预置半文件后续传 SHA256 一致 |
 
 Windows 侧的硬阻塞是靠**换执行场地**解除的：不再试图在本机下载需登录的 Windows VHDX，改为把闸门脚本放到 GitHub Actions 的真 Windows runner 上跑，全程无人值守、证据以 artifact 回传。
 
 **关键发现（影响设计）**：终端模拟器**不回传 CLI 的真实退出码**——实测 `script -c "exit 42"` 返回 0 而非 42，Windows 侧同样按"不验退出码"设计。这印证 ai-launcher 现有设计（靠 `<script>.started` 标记文件实证 + 超时兜底）是正确的，三平台必须沿用这套实证模型。§3 terminal 适配器的验收只验标记文件与日志落盘，不验退出码回传。
 
-**本轮修掉的自动化自身缺陷**（都是真跑才暴露的，静态检查抓不到）：① Windows PowerShell 5.1 把无 BOM 的 UTF-8 当 ANSI，中文字符串字面量解析失败 → 闸门脚本改纯 ASCII，5.1/7 通用；② `pipefail` 下 `find | head` 触发 SIGPIPE，VM 启动脚本静默退出 → 改 `find -print -quit`；③ `gh run list` 的 workflow 过滤参数是 `-w` 不是 `-W`；④ cloud-init 的 `runcmd` 只在实例首跑，复用已初始化镜像时 `/tmp/gate-ready` 会随重启消失 → 就绪判定改为"SSH 真的能连上"，冷启动复跑通过。
+**本轮修掉的自动化自身缺陷**（都是真跑才暴露的，静态检查抓不到）：① Windows PowerShell 5.1 把无 BOM 的 UTF-8 当 ANSI，中文字符串字面量解析失败 → 闸门脚本改纯 ASCII，5.1/7 通用；② `pipefail` 下 `find | head` 触发 SIGPIPE，VM 启动脚本静默退出 → 改 `find -print -quit`；③ `gh run list` 的 workflow 过滤参数是 `-w` 不是 `-W`；④ cloud-init 的 `runcmd` 只在实例首跑，复用已初始化镜像时 `/tmp/gate-ready` 会随重启消失 → 就绪判定改为"SSH 真的能连上"，冷启动复跑通过；⑤ `hdiutil makehybrid` 拒绝覆盖旧 seed.iso → 先删再建；⑥ `gh run download` 往已存在目录下载会把上次 artifact 当作本次证据 → 下载前清空目录。
 
 **残留边界**：Linux 闸门用 `script` 分配伪终端等价"真终端窗口"，未验证 gnome-terminal/konsole 的 `--wait` 参数（VM 磁盘满导致 Xvfb 未装成，且 TCG 下 apt 极慢）；Windows 闸门验证的是 CI 镜像上的 Windows Terminal，用户机器上自定义终端配置仍需在 B6 双轨期确认。由于启动实证不依赖终端品牌、只依赖"脚本在真 TTY 里被执行"，这两项不影响阶段 0 结论；若产品要支持"指定终端模拟器"配置，需在 B6 前补测。
 

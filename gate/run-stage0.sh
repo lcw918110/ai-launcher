@@ -22,7 +22,9 @@ if [[ ! -s "$IMG" ]]; then
   curl -fL --retry 3 --max-time 1800 -o "$IMG" \
     "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-arm64.img"
 fi
-# 最小 cloud-init seed：不 apt install，避免 TCG 下磁盘满
+# 最小 cloud-init seed：不 apt install，避免 TCG 下磁盘满。
+# hdiutil 默认拒绝覆盖已有镜像，先删再建（-ov 在部分版本上不稳定）。
+rm -f "$SEED"
 hdiutil makehybrid -iso -joliet -default-volume-name cidata \
   -o "$SEED" "$GATE_DIR/seed-clean" >/dev/null 2>&1
 
@@ -78,6 +80,8 @@ if [[ -n "$RUN_ID" ]]; then
     sleep 5
   done
   echo "CI 状态: $STATE" | tee -a "$SUMMARY"
+  # 先清空，避免上次 artifact 残留被误当成这次证据
+  rm -rf "$BASE/windows-gate-result"
   gh run download "$RUN_ID" -R lcw918110/ai-launcher \
     -n windows-stage0-gate-result -D "$BASE/windows-gate-result" >/dev/null 2>&1 || true
   if [[ -f "$BASE/windows-gate-result/gate-result.txt" ]]; then
