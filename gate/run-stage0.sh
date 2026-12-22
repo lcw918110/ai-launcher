@@ -56,13 +56,13 @@ echo | tee -a "$SUMMARY"
 echo "===== Windows 闸门（CI）=====" | tee -a "$SUMMARY"
 BRANCH="$(git -C "$REPO" branch --show-current)"
 WF="windows-stage0-gate.yml"
-BEFORE="$(gh run list -R lcw918110/ai-launcher -W "$WF" -b "$BRANCH" -L 1 \
+BEFORE="$(gh run list -R lcw918110/ai-launcher -w "$WF" -b "$BRANCH" -L 1 \
   --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)"
 gh workflow run "$WF" -R lcw918110/ai-launcher --ref "$BRANCH" >/dev/null 2>&1 || true
 
 RUN_ID=""
 for i in $(seq 1 30); do
-  CUR="$(gh run list -R lcw918110/ai-launcher -W "$WF" -b "$BRANCH" -L 1 \
+  CUR="$(gh run list -R lcw918110/ai-launcher -w "$WF" -b "$BRANCH" -L 1 \
     --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)"
   if [[ -n "$CUR" && "$CUR" != "$BEFORE" ]]; then RUN_ID="$CUR"; break; fi
   sleep 2
