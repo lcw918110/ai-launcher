@@ -1,0 +1,42 @@
+name: B1 baseline gate
+
+# B1 基线门禁：只在 cross-v1 分支跑，不污染稳定版 v0.5.9 的发布链路。
+# ① golden JSON 覆盖度 + 操作契约清单完整性；
+# ② 可复现性：从当前 Core.swift 重新导出，必须与提交的 golden 逐字节一致
+#    （防 Core 改了但基线没更新，Parity 拿旧基线比对而假绿）。
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - cross-v1
+    paths:
+      - 'scripts/check-b1.sh'
+      - 'scripts/export-golden.sh'
+      - 'scripts/export-golden.swift'
+      - 'src/Core.swift'
+      - 'cross/golden/**'
+      - 'cross/docs/操作契约清单.md'
+
+jobs:
+  b1-gate:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: B1 覆盖度与完整性验收
+        run: |
+          chmod +x scripts/check-b1.sh
+          ./scripts/check-b1.sh
+
+      - name: golden 可复现性（重新导出逐字节比对）
+        run: |
+          chmod +x scripts/export-golden.sh
+          cp cross/golden/core.json /tmp/golden-committed.json
+          ./scripts/export-golden.sh
+          if diff -u /tmp/golden-committed.json cross/golden/core.json; then
+            echo "golden reproducible: PASS"
+          else
+            echo "golden drifted: Core.swift changed but baseline was not re-exported" >&2
+            exit 1
+          fi

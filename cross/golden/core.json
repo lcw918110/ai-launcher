@@ -1,0 +1,855 @@
+{
+  "cases" : [
+    {
+      "category" : "parse",
+      "fn" : "parseConnection",
+      "id" : "parse.01",
+      "input" : "user:pass@example.com:2222",
+      "output" : {
+        "host" : "example.com",
+        "port" : "2222",
+        "user" : "user"
+      },
+      "platform_specific" : false
+    },
+    {
+      "category" : "parse",
+      "fn" : "parseConnection",
+      "id" : "parse.02",
+      "input" : "user@[::1]:2200",
+      "output" : {
+        "host" : "[::1]",
+        "port" : "2200",
+        "user" : "user"
+      },
+      "platform_specific" : false
+    },
+    {
+      "category" : "parse",
+      "fn" : "parseConnection",
+      "id" : "parse.03",
+      "input" : "root@192.168.1.5",
+      "output" : {
+        "host" : "192.168.1.5",
+        "port" : "",
+        "user" : "root"
+      },
+      "platform_specific" : false
+    },
+    {
+      "category" : "parse",
+      "fn" : "stripBrackets",
+      "id" : "parse.04",
+      "input" : "[::1]",
+      "output" : "::1",
+      "platform_specific" : false
+    },
+    {
+      "category" : "parse",
+      "fn" : "stripBrackets",
+      "id" : "parse.05",
+      "input" : "user@[::1]",
+      "output" : "user@::1",
+      "platform_specific" : false
+    },
+    {
+      "category" : "parse",
+      "fn" : "splitHostPort",
+      "id" : "parse.06",
+      "input" : "host:2222",
+      "output" : {
+        "host" : "host",
+        "port" : "2222"
+      },
+      "platform_specific" : false
+    },
+    {
+      "category" : "parse",
+      "fn" : "looksLikeHost",
+      "id" : "parse.07",
+      "input" : "example.com",
+      "output" : true,
+      "platform_specific" : false
+    },
+    {
+      "category" : "parse",
+      "fn" : "looksLikeHost",
+      "id" : "parse.08",
+      "input" : "user@host",
+      "output" : false,
+      "platform_specific" : false
+    },
+    {
+      "category" : "parse",
+      "fn" : "buildHostSpec",
+      "id" : "parse.09",
+      "input" : {
+        "host" : "example.com",
+        "port" : "2222",
+        "user" : "user"
+      },
+      "output" : "user@example.com:2222",
+      "platform_specific" : false
+    },
+    {
+      "category" : "parse",
+      "fn" : "maskSecret",
+      "id" : "parse.10",
+      "input" : "abcdef123456",
+      "output" : "***",
+      "platform_specific" : false
+    },
+    {
+      "category" : "parse",
+      "fn" : "needsParseReminder",
+      "id" : "parse.11",
+      "input" : {
+        "conn" : "user@h",
+        "host" : "h",
+        "port" : "",
+        "user" : ""
+      },
+      "output" : false,
+      "platform_specific" : false
+    },
+    {
+      "category" : "fill",
+      "fn" : "buildFillPlan",
+      "id" : "fill.01",
+      "input" : {
+        "empty" : {
+          "conn" : true,
+          "host" : false,
+          "source" : true,
+          "target" : true,
+          "user" : false
+        },
+        "spec" : "u@h",
+        "trigger" : "source"
+      },
+      "output" : {
+        "source" : "u@h:"
+      },
+      "platform_specific" : false
+    },
+    {
+      "category" : "fill",
+      "fn" : "buildFillPlan",
+      "id" : "fill.02",
+      "input" : {
+        "empty" : {
+          "conn" : true,
+          "host" : true,
+          "source" : false,
+          "target" : false,
+          "user" : true
+        },
+        "spec" : "u@h",
+        "trigger" : "conn"
+      },
+      "output" : {
+        "conn" : "u@h",
+        "host" : "h",
+        "user" : "u"
+      },
+      "platform_specific" : false
+    },
+    {
+      "category" : "fill",
+      "fn" : "buildFillPlan",
+      "id" : "fill.03",
+      "input" : {
+        "empty" : {
+          "conn" : false,
+          "host" : false,
+          "source" : true,
+          "target" : false,
+          "user" : false
+        },
+        "spec" : "u@h",
+        "trigger" : "none"
+      },
+      "output" : {
+        "source" : "u@h:"
+      },
+      "platform_specific" : false
+    },
+    {
+      "category" : "fill",
+      "fn" : "applyHostToPath",
+      "id" : "fill.04",
+      "input" : {
+        "hostSpec" : "u@h",
+        "path" : "\/data\/x"
+      },
+      "output" : "u@h:\/data\/x",
+      "platform_specific" : false
+    },
+    {
+      "category" : "direction",
+      "fn" : "deriveDirection",
+      "id" : "direction.01",
+      "input" : {
+        "dst" : "u@h:\/tmp\/b",
+        "src" : "\/tmp\/a"
+      },
+      "output" : "push",
+      "platform_specific" : false
+    },
+    {
+      "category" : "direction",
+      "fn" : "deriveDirection",
+      "id" : "direction.02",
+      "input" : {
+        "dst" : "\/tmp\/b",
+        "src" : "u@h:\/a"
+      },
+      "output" : "pull",
+      "platform_specific" : false
+    },
+    {
+      "category" : "direction",
+      "fn" : "deriveDirection",
+      "id" : "direction.03",
+      "input" : {
+        "dst" : "u2@h2:\/b",
+        "src" : "u1@h1:\/a"
+      },
+      "output" : "direct",
+      "platform_specific" : false
+    },
+    {
+      "category" : "direction",
+      "fn" : "resolveDirectRoute",
+      "id" : "direction.04",
+      "input" : {
+        "direct" : false,
+        "flavor" : "full",
+        "local" : true,
+        "resume" : true
+      },
+      "output" : "relayResume",
+      "platform_specific" : false
+    },
+    {
+      "category" : "direction",
+      "fn" : "resolveDirectRoute",
+      "id" : "direction.05",
+      "input" : {
+        "direct" : false,
+        "flavor" : "full",
+        "local" : true,
+        "resume" : false
+      },
+      "output" : "relayTar",
+      "platform_specific" : false
+    },
+    {
+      "category" : "direction",
+      "fn" : "browseHostPlan",
+      "id" : "direction.06",
+      "input" : {
+        "credHost" : "",
+        "credPort" : "",
+        "credUser" : "",
+        "field" : "u@h:\/data",
+        "knownHosts" : [
+          "h"
+        ],
+        "otherPaths" : [
+
+        ]
+      },
+      "output" : {
+        "error" : "",
+        "hostSpec" : "u@h",
+        "note" : "",
+        "startPath" : "\/data"
+      },
+      "platform_specific" : false
+    },
+    {
+      "category" : "direction",
+      "fn" : "browseHostPlan",
+      "id" : "direction.07",
+      "input" : {
+        "credHost" : "",
+        "credPort" : "",
+        "credUser" : "",
+        "field" : "\/local\/path",
+        "knownHosts" : [
+
+        ],
+        "otherPaths" : [
+
+        ]
+      },
+      "output" : {
+        "error" : "路径框里的「\/local\/path」不是有效的远端地址：清空它，或先粘贴连接串点「解析」",
+        "hostSpec" : "",
+        "note" : "",
+        "startPath" : ""
+      },
+      "platform_specific" : false
+    },
+    {
+      "category" : "direction",
+      "fn" : "validBrowseHost",
+      "id" : "direction.08",
+      "input" : {
+        "host" : "h",
+        "knownHosts" : [
+          "h"
+        ]
+      },
+      "output" : true,
+      "platform_specific" : false
+    },
+    {
+      "category" : "rsync_args",
+      "fn" : "buildCopyCommand",
+      "id" : "rsync_args.01",
+      "input" : {
+        "bwlimitKbps" : 512,
+        "flags" : [
+          "--exclude=.DS_Store"
+        ],
+        "preserve" : true,
+        "resume" : true,
+        "rsync" : "full",
+        "source" : "\/tmp\/a",
+        "target" : "u@h:\/tmp\/b"
+      },
+      "output" : "rsync -r -a --partial --partial-dir=.rsync-partial --info=progress2 --bwlimit=512 --exclude=.DS_Store '\/tmp\/a' 'u@h:\/tmp\/b'",
+      "platform_specific" : false
+    },
+    {
+      "category" : "rsync_args",
+      "fn" : "buildCopyCommand",
+      "id" : "rsync_args.02",
+      "input" : {
+        "bwlimitKbps" : 0,
+        "flags" : [
+
+        ],
+        "preserve" : false,
+        "resume" : false,
+        "rsync" : "full",
+        "source" : "u@h:\/a",
+        "target" : "\/tmp\/b"
+      },
+      "output" : "rsync -r --info=progress2 'u@h:\/a' '\/tmp\/b'",
+      "platform_specific" : false
+    },
+    {
+      "category" : "rsync_args",
+      "fn" : "buildRelayResumeCommand",
+      "id" : "rsync_args.03",
+      "input" : {
+        "bwlimitKbps" : 1024,
+        "resume" : true,
+        "root" : "\/tmp\/stage",
+        "source" : "u1@h1:\/a",
+        "target" : "u2@h2:\/b"
+      },
+      "output" : "mkdir -p '\/tmp\/stage\/a-7466bb6' && rsync -r -a --partial --partial-dir=.rsync-partial --info=progress2 --bwlimit=1024 'u1@h1:\/a' '\/tmp\/stage\/a-7466bb6\/' && rsync -r -a --partial --partial-dir=.rsync-partial --info=progress2 --bwlimit=1024 --rsync-path='mkdir -p '\\''\/b'\\'' && rsync' '\/tmp\/stage\/a-7466bb6\/a' 'u2@h2:\/b\/' && echo '中转完成，清理本机暂存' && rm -rf '\/tmp\/stage\/a-7466bb6'",
+      "platform_specific" : false
+    },
+    {
+      "category" : "rsync_args",
+      "fn" : "buildRelayCopyCommand",
+      "id" : "rsync_args.04",
+      "input" : {
+        "source" : "u1@h1:\/a",
+        "target" : "u2@h2:\/b"
+      },
+      "output" : "ssh 'u1@h1' 'tar -cf - -C '\\''\/'\\'' '\\''a'\\''' | ssh 'u2@h2' 'mkdir -p '\\''\/b'\\'' && tar -xf - -C '\\''\/b'\\'''",
+      "platform_specific" : false
+    },
+    {
+      "category" : "rsync_args",
+      "fn" : "bwlimitFlag",
+      "id" : "rsync_args.05",
+      "input" : {
+        "kbps" : 512
+      },
+      "output" : " --bwlimit=512",
+      "platform_specific" : false
+    },
+    {
+      "category" : "rsync_args",
+      "fn" : "bwlimitFlag",
+      "id" : "rsync_args.06",
+      "input" : {
+        "kbps" : 0
+      },
+      "output" : "",
+      "platform_specific" : false
+    },
+    {
+      "category" : "rsync_args",
+      "fn" : "parseBwlimitMBps",
+      "id" : "rsync_args.07",
+      "input" : {
+        "text" : "0.5"
+      },
+      "output" : 512,
+      "platform_specific" : false
+    },
+    {
+      "category" : "rsync_args",
+      "fn" : "parseBwlimitMBps",
+      "id" : "rsync_args.08",
+      "input" : {
+        "text" : "-1"
+      },
+      "output" : null,
+      "platform_specific" : false
+    },
+    {
+      "category" : "launch_verdict",
+      "fn" : "startMarkerPath",
+      "id" : "launch_verdict.01",
+      "input" : {
+        "script" : "\/tmp\/x.command"
+      },
+      "output" : "\/tmp\/x.command.started",
+      "platform_specific" : false
+    },
+    {
+      "category" : "launch_verdict",
+      "fn" : "launchStartVerdict",
+      "id" : "launch_verdict.02",
+      "input" : {
+        "hasMarker" : true,
+        "waited" : 0
+      },
+      "output" : "started",
+      "platform_specific" : false
+    },
+    {
+      "category" : "launch_verdict",
+      "fn" : "launchStartVerdict",
+      "id" : "launch_verdict.03",
+      "input" : {
+        "hasMarker" : false,
+        "waited" : 0
+      },
+      "output" : "waiting",
+      "platform_specific" : false
+    },
+    {
+      "category" : "launch_verdict",
+      "fn" : "launchStartVerdict",
+      "id" : "launch_verdict.04",
+      "input" : {
+        "hasMarker" : false,
+        "waited" : 999
+      },
+      "output" : "notStarted",
+      "platform_specific" : false
+    },
+    {
+      "category" : "launch_verdict",
+      "fn" : "launchNotStartedNotice",
+      "id" : "launch_verdict.05",
+      "input" : {
+        "script" : "\/tmp\/x.command"
+      },
+      "output" : "⚠️ 脚本没跑起来：macOS 没有把「x.command」交给终端（如果弹出了「不允许 Sandbox 在终端中打开文稿」，原因就是这个：发起请求的进程处在受限沙箱里，系统直接拒掉这次文稿交接，而且不返回任何错误码）。脚本已留在 \/tmp\/x.command，把它粘贴到终端里执行即可。",
+      "platform_specific" : false
+    },
+    {
+      "category" : "launch_verdict",
+      "fn" : "launchOpenFailedNotice",
+      "id" : "launch_verdict.06",
+      "input" : {
+        "script" : "\/tmp\/x.command"
+      },
+      "output" : "⚠️ 没能交给终端（open 就失败了）：检查「系统设置 → 隐私与安全性」后重试。脚本已留在 \/tmp\/x.command，把它粘贴到终端里执行即可。",
+      "platform_specific" : false
+    },
+    {
+      "category" : "path",
+      "fn" : "splitRemoteSpec",
+      "id" : "path.01",
+      "input" : {
+        "p" : "u@h:2222:\/data\/x"
+      },
+      "output" : {
+        "host" : "u@h",
+        "path" : "\/data\/x",
+        "port" : "2222"
+      },
+      "platform_specific" : false
+    },
+    {
+      "category" : "path",
+      "fn" : "splitRemotePath",
+      "id" : "path.02",
+      "input" : {
+        "p" : "u@h:\/data\/x"
+      },
+      "output" : {
+        "host" : "u@h",
+        "path" : "\/data\/x"
+      },
+      "platform_specific" : false
+    },
+    {
+      "category" : "path",
+      "fn" : "remoteJoin",
+      "id" : "path.03",
+      "input" : {
+        "base" : "\/data",
+        "name" : "sub dir"
+      },
+      "output" : "\/data\/sub dir",
+      "platform_specific" : false
+    },
+    {
+      "category" : "path",
+      "fn" : "remoteParent",
+      "id" : "path.04",
+      "input" : {
+        "p" : "\/data\/sub\/x"
+      },
+      "output" : "\/data\/sub",
+      "platform_specific" : false
+    },
+    {
+      "category" : "path",
+      "fn" : "splitDirAndName",
+      "id" : "path.05",
+      "input" : {
+        "p" : "\/data\/sub\/x"
+      },
+      "output" : {
+        "dir" : "\/data\/sub",
+        "name" : "x"
+      },
+      "platform_specific" : false
+    },
+    {
+      "category" : "path",
+      "fn" : "isRemotePath",
+      "id" : "path.06",
+      "input" : {
+        "p" : "u@h:\/x"
+      },
+      "output" : true,
+      "platform_specific" : false
+    },
+    {
+      "category" : "path",
+      "fn" : "safeFileComponent",
+      "id" : "path.07",
+      "input" : {
+        "name" : "a\/b c"
+      },
+      "output" : "a_b_c",
+      "platform_specific" : false
+    },
+    {
+      "category" : "format",
+      "fn" : "humanSize",
+      "id" : "format.01",
+      "input" : {
+        "bytes" : 1536
+      },
+      "output" : "1.5 KB",
+      "platform_specific" : false
+    },
+    {
+      "category" : "format",
+      "fn" : "humanSize",
+      "id" : "format.02",
+      "input" : {
+        "bytes" : 0
+      },
+      "output" : "0 B",
+      "platform_specific" : false
+    },
+    {
+      "category" : "format",
+      "fn" : "shortHash",
+      "id" : "format.03",
+      "input" : {
+        "s" : "abc"
+      },
+      "output" : "b885c8b",
+      "platform_specific" : false
+    },
+    {
+      "category" : "format",
+      "fn" : "maskSecret",
+      "id" : "format.04",
+      "input" : {
+        "s" : "x"
+      },
+      "output" : "***",
+      "platform_specific" : false
+    },
+    {
+      "category" : "format",
+      "fn" : "dirLabel",
+      "id" : "format.05",
+      "input" : {
+        "path" : "\/tmp\/a"
+      },
+      "output" : "a",
+      "platform_specific" : false
+    },
+    {
+      "category" : "format",
+      "fn" : "passwordNotice",
+      "id" : "format.06",
+      "input" : {
+        "info" : {
+          "host" : "example.com",
+          "port" : "2222",
+          "user" : "user"
+        }
+      },
+      "output" : "；连接串里的密码不保存，请在 Terminal 按 ssh 提示输入",
+      "platform_specific" : false
+    },
+    {
+      "category" : "format",
+      "fn" : "advancedSummary",
+      "id" : "format.07",
+      "input" : {
+        "bw" : "0.5",
+        "preserve" : true,
+        "resume" : true
+      },
+      "output" : "保留属性 ✓ · 断点续传 ✓ · 限速 0.5 MB\/s",
+      "platform_specific" : false
+    },
+    {
+      "category" : "rsync_flavor",
+      "fn" : "parseRsyncFlavor",
+      "id" : "rsync_flavor.01",
+      "input" : {
+        "output" : "rsync  version 3.2.7  protocol version 31"
+      },
+      "output" : "full",
+      "platform_specific" : false
+    },
+    {
+      "category" : "rsync_flavor",
+      "fn" : "parseRsyncFlavor",
+      "id" : "rsync_flavor.02",
+      "input" : {
+        "output" : "openrsync 0.1"
+      },
+      "output" : "openRsync",
+      "platform_specific" : false
+    },
+    {
+      "category" : "rsync_flavor",
+      "fn" : "parseRsyncFlavor",
+      "id" : "rsync_flavor.03",
+      "input" : {
+        "output" : ""
+      },
+      "output" : "none",
+      "platform_specific" : false
+    },
+    {
+      "category" : "log_parse",
+      "fn" : "parseCopyLogOutcome",
+      "id" : "log_parse.01",
+      "input" : {
+        "text" : "[11\/11 22:01:00] 开始 cp\n[11\/11 22:01:09] 结束，退出码 0"
+      },
+      "output" : {
+        "exitCode" : 0,
+        "finished" : true,
+        "started" : true
+      },
+      "platform_specific" : false
+    },
+    {
+      "category" : "log_parse",
+      "fn" : "parseCopyLogOutcome",
+      "id" : "log_parse.02",
+      "input" : {
+        "text" : "no markers here"
+      },
+      "output" : {
+        "finished" : false,
+        "started" : false
+      },
+      "platform_specific" : false
+    },
+    {
+      "category" : "log_parse",
+      "fn" : "parseCopyLogOutcome",
+      "id" : "log_parse.03",
+      "input" : {
+        "text" : "[t] 开始\n[t] 结束，退出码 1\n[t] 结束，退出码 0"
+      },
+      "output" : {
+        "exitCode" : 0,
+        "finished" : true,
+        "started" : true
+      },
+      "platform_specific" : false
+    },
+    {
+      "category" : "logging",
+      "fn" : "debugLogDecision",
+      "id" : "logging.01",
+      "input" : {
+        "limit" : 1000,
+        "size" : 100
+      },
+      "output" : "append",
+      "platform_specific" : false
+    },
+    {
+      "category" : "logging",
+      "fn" : "debugLogDecision",
+      "id" : "logging.02",
+      "input" : {
+        "limit" : 1000,
+        "size" : 2000
+      },
+      "output" : "rotate",
+      "platform_specific" : false
+    },
+    {
+      "category" : "logging",
+      "fn" : "rotatedLogPath",
+      "id" : "logging.03",
+      "input" : {
+        "path" : "\/tmp\/debug.log"
+      },
+      "output" : "\/tmp\/debug.log.1",
+      "platform_specific" : false
+    },
+    {
+      "category" : "probe_command",
+      "fn" : "buildDirectProbeCommand",
+      "id" : "probe_command.01",
+      "input" : {
+        "source" : "\/tmp\/a",
+        "target" : "u@h:\/tmp\/b"
+      },
+      "output" : "",
+      "platform_specific" : false
+    },
+    {
+      "category" : "probe_command",
+      "fn" : "buildLocalProbeCommand",
+      "id" : "probe_command.02",
+      "input" : {
+        "host" : "h",
+        "port" : "2222"
+      },
+      "output" : "ssh -o BatchMode=yes -o ConnectTimeout=5 -o ConnectionAttempts=1 -p 2222 'h' true",
+      "platform_specific" : false
+    },
+    {
+      "category" : "script_dialect",
+      "fn" : "shellQuote",
+      "id" : "script_dialect.01",
+      "input" : {
+        "s" : "a'b$c"
+      },
+      "output" : "'a'\\''b$c'",
+      "platform_specific" : true
+    },
+    {
+      "category" : "script_dialect",
+      "fn" : "shellArg",
+      "id" : "script_dialect.02",
+      "input" : {
+        "s" : "a b"
+      },
+      "output" : "'a b'",
+      "platform_specific" : true
+    },
+    {
+      "category" : "script_dialect",
+      "fn" : "buildEnvExportLine",
+      "id" : "script_dialect.03",
+      "input" : {
+        "env" : {
+          "HTTP_PROXY" : "http:\/\/127.0.0.1:7890"
+        }
+      },
+      "output" : "export HTTP_PROXY='http:\/\/127.0.0.1:7890'",
+      "platform_specific" : true
+    },
+    {
+      "category" : "script_dialect",
+      "fn" : "buildToolLaunchLine",
+      "id" : "script_dialect.04",
+      "input" : {
+        "args" : [
+          "--model",
+          "m"
+        ],
+        "cmd" : "omp",
+        "dir" : "\/tmp\/d",
+        "env" : {
+          "K" : "V"
+        }
+      },
+      "output" : "cd '\/tmp\/d' && export K='V' && clear && omp --model m; exec \"${SHELL:-\/bin\/zsh}\" -il",
+      "platform_specific" : true
+    },
+    {
+      "category" : "script_dialect",
+      "fn" : "buildPathExport",
+      "id" : "script_dialect.05",
+      "input" : {
+        "dirs" : [
+          "~\/.bun\/bin",
+          "\/opt\/homebrew\/bin"
+        ]
+      },
+      "output" : "export PATH=\"$HOME\/.bun\/bin:\/opt\/homebrew\/bin:$PATH\"",
+      "platform_specific" : true
+    },
+    {
+      "category" : "config",
+      "fn" : "defaultConfigJSON",
+      "id" : "config.01",
+      "input" : {
+        "kind" : "tools"
+      },
+      "output" : [
+        {
+          "args" : [
+
+          ],
+          "cmd" : "opencode",
+          "env" : {
+
+          },
+          "name" : "opencode"
+        },
+        {
+          "args" : [
+            "--model",
+            "mistral\/deepseek-v4-1-flash-1017:max"
+          ],
+          "cmd" : "omp",
+          "env" : {
+            "HTTP_PROXY" : "http:\/\/127.0.0.1:7890",
+            "HTTPS_PROXY" : "http:\/\/127.0.0.1:7890"
+          },
+          "name" : "omp（Oh My Pi）"
+        }
+      ],
+      "platform_specific" : false
+    }
+  ],
+  "note" : "Swift Core 真实输出基线；C# Parity 逐条比对。script_dialect 类平台相关，不进通用 Parity。",
+  "schema" : 1,
+  "source" : "src\/Core.swift",
+  "source_version" : "0.5.9"
+}
