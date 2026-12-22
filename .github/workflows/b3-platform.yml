@@ -1,0 +1,25 @@
+name: B3 Platform Gate
+
+on:
+  push:
+    branches: [cross-v1]
+    paths:
+      - 'cross/**'
+      - 'scripts/check-b3.sh'
+      - '.github/workflows/b3-platform.yml'
+  workflow_dispatch:
+
+jobs:
+  platform:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: B3 平台层门禁（含五 RID 交叉构建）
+        run: zsh scripts/check-b3.sh
+      - name: B2 Core Parity 回归
+        run: zsh scripts/check-b2.sh
+      - name: B1 基线回归
+        run: zsh scripts/check-b1.sh

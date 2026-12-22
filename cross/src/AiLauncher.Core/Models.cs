@@ -29,6 +29,16 @@ public sealed record BrowseHostPlan(
 
 public sealed record CopyOutcome(bool Started, bool Finished, int? ExitCode);
 
+// 一次启动的结果（值类型，避免全局可变状态串味）；open 提交成功 ≠ 脚本真的跑了
+public sealed record LaunchReport(bool OpenSubmitted, string ScriptPath, string MarkerPath)
+{
+    public static LaunchReport Submitted(string scriptPath) =>
+        new(true, scriptPath, LaunchVerdict.StartMarkerPath(scriptPath));
+    public static LaunchReport OpenFailed(string scriptPath) =>
+        new(false, scriptPath, LaunchVerdict.StartMarkerPath(scriptPath));
+    public string OpenFailedNotice => OpenSubmitted ? "" : LaunchVerdict.LaunchOpenFailedNotice(ScriptPath);
+}
+
 public sealed record FillPlan
 {
     public string SourceValue { get; init; }
