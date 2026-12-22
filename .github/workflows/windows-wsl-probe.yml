@@ -1,0 +1,57 @@
+name: Windows WSL probe
+
+# One-shot probe: what WSL state does windows-latest actually have?
+# ASCII-only PowerShell source on purpose (PS 5.1 UTF-8/BOM issue).
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - cross-v1
+    paths:
+      - '.github/workflows/windows-wsl-probe.yml'
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Probe WSL state
+        shell: powershell
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "wsl-probe.txt"
+          function P($s) { Write-Host $s; Add-Content -Path $out -Value $s -Encoding UTF8 }
+          "" | Set-Content -Path $out -Encoding UTF8
+          P "=== WSL probe $(Get-Date -Format o) ==="
+          P "OS: $([System.Environment]::OSVersion.VersionString)"
+          P "User: $env:USERNAME; Admin: $(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))"
+
+          $wsl = Get-Command wsl.exe -ErrorAction SilentlyContinue
+          if (-not $wsl) { P "wsl.exe: MISSING"; return }
+          P "wsl.exe: FOUND $($wsl.Source)"
+
+          P "--- wsl --version ---"
+          try { (& wsl.exe --version 2>&1 | Out-String).Trim() -split "`r?`n" | ForEach-Object { P $_ } } catch { P "error: $($_.Exception.Message)" }
+          P "--- wsl --status ---"
+          try { (& wsl.exe --status 2>&1 | Out-String).Trim() -split "`r?`n" | ForEach-Object { P $_ } } catch { P "error: $($_.Exception.Message)" }
+          P "--- wsl -l -v ---"
+          try { (& wsl.exe -l -v 2>&1 | Out-String).Trim() -split "`r?`n" | ForEach-Object { P $_ } } catch { P "error: $($_.Exception.Message)" }
+          P "--- feature: Microsoft-Windows-Subsystem-Linux ---"
+          try { (& dism.exe /online /get-featureinfo /featurename:Microsoft-Windows-Subsystem-Linux 2>&1 | Out-String).Trim() -split "`r?`n" | ForEach-Object { P $_ } } catch { P "error: $($_.Exception.Message)" }
+          P "--- feature: VirtualMachinePlatform ---"
+          try { (& dism.exe /online /get-featureinfo /featurename:VirtualMachinePlatform 2>&1 | Out-String).Trim() -split "`r?`n" | ForEach-Object { P $_ } } catch { P "error: $($_.Exception.Message)" }
+
+      - name: Show probe result
+        if: always()
+        shell: powershell
+        run: |
+          if (Test-Path wsl-probe.txt) { Get-Content wsl-probe.txt | Add-Content -Path $env:GITHUB_STEP_SUMMARY }
+
+      - name: Upload probe result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wsl-probe-result
+          path: wsl-probe.txt
+          if-no-files-found: warn
