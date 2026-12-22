@@ -7,7 +7,8 @@ set -euo pipefail
 BASE="$HOME/ai-launcher-gate"
 IMG="${VM_IMAGE:-$BASE/images/noble-arm64.qcow2}"
 SEED="${VM_SEED:-$BASE/images/seed-clean.iso}"
-QEMU="$(command -v qemu-system-aarch64)"
+# || true：command -v 失败时别让 set -e 静默退出，交给下面的预检打印指引
+QEMU="$(command -v qemu-system-aarch64 || true)"
 # -print -quit：避免 pipefail 下 find | head 触发 SIGPIPE 让脚本静默退出
 FW="$(find /opt/homebrew /usr/local -name 'edk2-aarch64-code.fd' -print -quit 2>/dev/null)"
 PIDFILE="$BASE/vm.pid"
@@ -15,7 +16,11 @@ LOG="$BASE/vm-serial.log"
 ACCEL="${QEMU_ACCEL:-tcg}"
 CPU="${QEMU_CPU:-cortex-a72}"
 
-[[ -x "$QEMU" ]] || { echo "qemu 未安装" >&2; exit 1; }
+[[ -n "$QEMU" && -x "$QEMU" ]] || {
+  echo "qemu-system-aarch64 未找到。在本地普通终端执行: brew install qemu" >&2
+  echo "（agent 沙箱内 brew install 会因 sandbox-exec 失败，需用户本地装）" >&2
+  exit 1
+}
 [[ -f "$IMG" ]] || { echo "镜像不存在: $IMG" >&2; exit 1; }
 [[ -f "$SEED" ]] || { echo "seed.iso 不存在: $SEED" >&2; exit 1; }
 [[ -n "$FW" ]] || { echo "找不到 edk2-aarch64-code.fd" >&2; exit 1; }
