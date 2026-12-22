@@ -49,4 +49,6 @@ jobs:
         run: |
           dotnet publish cross/src/AiLauncher.App/AiLauncher.App.csproj -c Release -r linux-x64 --self-contained true -o cross/artifacts/app-linux-x64 --nologo -v q
           bash cross/scripts/package-linux.sh
-          tar -tzf cross/artifacts/ai-launcher-cross-linux-x64.tar.gz | head -5
+          # pipefail 下 tar | head 会 SIGPIPE 让 job 误红（既有教训）：先落盘再读
+          tar -tzf cross/artifacts/ai-launcher-cross-linux-x64.tar.gz > /tmp/tar-list.txt
+          head -5 /tmp/tar-list.txt
