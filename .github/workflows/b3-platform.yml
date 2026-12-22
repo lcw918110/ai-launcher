@@ -11,7 +11,8 @@ on:
 
 jobs:
   platform:
-    runs-on: macos-latest
+    # 五 RID 交叉发布不依赖宿主 OS；ubuntu runner 容量稳定，避免 macOS arm64 排队超时
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
