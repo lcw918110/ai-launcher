@@ -404,7 +404,7 @@ Windows 侧的硬阻塞是靠**换执行场地**解除的：不再试图在本�
 
 ## 10. 修订 5（2026-12-22）：UX/小功能对齐回补 + 测试假绿修复
 
-用户反馈「需求上再和原来的对一下，明显小功能特别是用户体验都没了」。逐条重读 `src/AppDelegate.swift` / `CopyForm.swift` / `CopyRunner.swift` / `SuggestionController.swift` / `docs/02-需求规格.md` 后确认：B4 的「一比一」只对齐了 54 条契约表，原版大量 UX 小功能在新版缺失或有回归。本次全部按「先红后绿」补回（selftest 从 27 项扩到 83 项，全 0 FAIL）：
+用户反馈「需求上再和原来的对一下，明显小功能特别是用户体验都没了」。逐条重读 `src/AppDelegate.swift` / `CopyForm.swift` / `CopyRunner.swift` / `SuggestionController.swift` / `docs/02-需求规格.md` 后确认：B4 的「一比一」只对齐了 54 条契约表，原版大量 UX 小功能在新版缺失或有回归。本次全部按「先红后绿」补回（selftest 从 27 项扩到 72 项，全 0 FAIL）：
 
 | 缺失/回归 | 原版出处 | 回补 |
 |---|---|---|
