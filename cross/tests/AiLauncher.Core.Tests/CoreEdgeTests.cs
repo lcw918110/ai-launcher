@@ -96,4 +96,65 @@ public class CoreEdgeTests
         Assert.True(o.Finished);
         Assert.Equal(0, o.ExitCode);
     }
+
+    [Fact]
+    public void ConfigLoaderMatchesOriginalSemantics()
+    {
+        var cfg = ConfigLoader.Parse("""
+        {"dirs":["/a"],"tools":[{"name":"omp","cmd":"omp","args":["--model","m"],"env":{"K":"V"}},{"name":"bad"}],
+         "pathPrepend":["/x"],"copy":{"defaultFlags":["--checksum"]}}
+        """);
+        Assert.Single(cfg.Dirs);
+        Assert.Equal("/a", cfg.Dirs[0]);
+        Assert.Single(cfg.Tools);
+        Assert.Equal("omp", cfg.Tools[0].Name);
+        Assert.Equal("--model", cfg.Tools[0].Args[0]);
+        Assert.Equal("V", cfg.Tools[0].Env["K"]);
+        Assert.Equal("/x", cfg.PathPrepend[0]);
+        Assert.Equal("--checksum", cfg.CopyDefaultFlags[0]);
+
+        // 合法 JSON 但缺 pathPrepend → 默认值；显式 [] → 不注入
+        Assert.Equal(3, ConfigLoader.Parse("""{"dirs":[],"tools":[]}""").PathPrepend.Count);
+        Assert.Empty(ConfigLoader.Parse("""{"dirs":[],"tools":[],"pathPrepend":[]}""").PathPrepend);
+
+        // 解析失败 → 缺省配置（占位目录 + 缺省工具）
+        var bad = ConfigLoader.Parse("{ not json");
+        Assert.Equal("/path/to/project-a", bad.Dirs[0]);
+        Assert.Equal(2, bad.Tools.Count);
+        Assert.Contains("/path/to/project-a", ConfigLoader.DefaultConfigJson());
+    }
+
+    [Fact]
+    public void SshConfigParseAndMatch()
+    {
+        var hosts = SshConfig.Parse("Host myserver\n  HostName 10.0.0.5\n  User alice\n\nHost wild*\n  HostName x\n\nHost bare\n");
+        Assert.Equal(2, hosts.Count);
+        Assert.Equal("alice@10.0.0.5", hosts[0].Display);
+        Assert.Equal("bare", hosts[1].Display);
+        Assert.Equal("alice@10.0.0.5", SshConfig.Match(hosts, "10.0.0")[0].Display);
+        Assert.Empty(SshConfig.Match(hosts, "wild"));
+        // 路径框：含冒号不联想；取最后一个 / 之后片段；至少 2 字符
+        Assert.Equal("", SshConfig.SuggestionQuery(true, "u@host:2200"));
+        Assert.Equal("abc", SshConfig.SuggestionQuery(true, "~/proj/abc"));
+        Assert.Equal("", SshConfig.SuggestionQuery(false, "a"));
+        Assert.Equal("ab", SshConfig.SuggestionQuery(false, " ab "));
+    }
+
+    [Fact]
+    public void PrepareCopyValidatesAndNormalizesLikeOriginal()
+    {
+        Assert.Equal("请填写源路径和目标路径", CopyPlanner.PrepareCopy("", "", "", "", "", true, true, "").Error);
+        Assert.Equal("请填写源路径", CopyPlanner.PrepareCopy("", "u@h:/x", "", "", "", true, true, "").Error);
+        Assert.Equal("请填写目标路径", CopyPlanner.PrepareCopy("/a", "", "", "", "", true, true, "").Error);
+        Assert.Equal("源路径看起来是远端相对路径，但未填 IP/主机",
+            CopyPlanner.PrepareCopy("data", "/b", "", "", "", true, true, "").Error);
+        Assert.Contains("当前填的是「abc」",
+            CopyPlanner.PrepareCopy("/a", "/b", "", "", "", true, true, "abc").Error);
+
+        var ok = CopyPlanner.PrepareCopy("data", "/b", "u", "h", "2200", true, true, "1.5");
+        Assert.Equal("", ok.Error);
+        Assert.Equal("u@h:2200:data", ok.Params.Source);
+        Assert.Equal(CopyDirection.pull, ok.Direction);
+        Assert.Equal(1536, ok.Params.BwlimitKbps);
+    }
 }

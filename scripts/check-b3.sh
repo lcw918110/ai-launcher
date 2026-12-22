@@ -24,8 +24,10 @@ fi
 
 if [[ -f "$TESTS/AiLauncher.Platform.Tests.csproj" ]]; then
   LOG="$(cd "$ROOT/cross" && dotnet test tests/AiLauncher.Platform.Tests/AiLauncher.Platform.Tests.csproj -v q --nologo 2>&1)"
-  if [[ $? -eq 0 ]]; then ok "平台层断言（dotnet test）"
-  else bad "平台层断言（dotnet test）"; print -r -- "$LOG" | tail -30; fi
+  RC=$?
+  N="$(print -r -- "$LOG" | grep -oE '通过: +[0-9]+' | grep -oE '[0-9]+' | tail -1)"
+  if [[ $RC -eq 0 && -n "$N" && "$N" -gt 0 ]]; then ok "平台层断言（dotnet test，通过 $N 条）"
+  else bad "平台层断言（dotnet test，通过 ${N:-0} 条）"; print -r -- "$LOG" | tail -30; fi
 fi
 
 # 五 RID 交叉构建：一台机器产出三平台可执行

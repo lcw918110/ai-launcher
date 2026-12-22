@@ -55,3 +55,20 @@ public enum LaunchStart { started, waiting, notStarted }
 public enum TriggerField { source, target, conn, host, none }
 public enum ParseTargetField { none, source, target }
 public enum DebugLogDecision { append, rotate }
+
+// 配置里的 dirs / tools / pathPrepend / copy.defaultFlags（原版 loadConfig/loadPathPrepend/loadCopyConfig）
+public sealed record AppConfig(
+    IReadOnlyList<string> Dirs,
+    IReadOnlyList<ToolConfig> Tools,
+    IReadOnlyList<string> PathPrepend,
+    IReadOnlyList<string> CopyDefaultFlags);
+
+// 免密主机（原版 SSHHost：host 为实际连接地址 HostName，无 HostName 时为 Host 别名）
+public sealed record SshHost(string Host, string User)
+{
+    public string Display => User.Length == 0 ? Host : User + "@" + Host;
+    public string Spec => Display;
+}
+
+// 开始拷贝前的表单校验与归一化结果（原版 makeCopyParams）
+public sealed record CopyPrepResult(CopyParams Params, CopyDirection Direction, string Error);

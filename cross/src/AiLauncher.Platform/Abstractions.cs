@@ -9,6 +9,8 @@ public interface IPlatformServices
     string HomeDirectory { get; }
     string TempDirectory { get; }
     string ConfigDirectory { get; }
+    string LogDirectory { get; }
+    string RelayDirectory { get; }
     char PathSeparator { get; }
     string ShellCommand { get; }
 }
@@ -19,7 +21,12 @@ public sealed record LaunchOptions(
     string StartNote,
     string MarkerPath,
     IReadOnlyDictionary<string, string> Env,
-    IReadOnlyList<string> Args);
+    IReadOnlyList<string> Args,
+    IReadOnlyList<string> PathPrepend = null)
+{
+    // 缺省不注入额外 PATH（老调用方语义不变）
+    public IReadOnlyList<string> PathPrepend { get; init; } = PathPrepend ?? Array.Empty<string>();
+}
 
 public interface ITerminalLauncher
 {
@@ -53,7 +60,18 @@ public interface IConfigStore
 
 public interface ILogger { void Log(string message); }
 public interface IClipboard { void SetText(string s); string GetText(); }
-public interface IDialogService { Task<string> PickDirectoryAsync(string message); void Reveal(string path); }
+public interface IDialogService
+{
+    Task<string> PickDirectoryAsync(string message);
+    Task<string> PickFileAsync(string message);
+    void Reveal(string path);
+    // 文件定位（在 Finder / 资源管理器中显示，不是用默认程序打开它）
+    void RevealInFinder(string path);
+    // 模态提示框：返回按钮下标（0 起），取消/关闭返回 -1
+    Task<int> AlertAsync(string title, string body, params string[] buttons);
+    // 模态输入框：确定返回输入文本（可为空串），取消返回 null
+    Task<string> PromptAsync(string title, string body, string initial);
+}
 public interface INotifier { void Alert(string title, string body, params string[] buttons); void Toast(string body); }
 public interface ITimerService { IDisposable After(TimeSpan delay, Action callback); }
 

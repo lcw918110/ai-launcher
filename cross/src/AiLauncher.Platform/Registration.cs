@@ -35,7 +35,12 @@ public sealed class PlatformServices
                 new JsonConfigStore(files, platform.ConfigDirectory));
         }
         // macOS 与 Linux 共用 POSIX 方言；终端实现均为「落盘脚本 + 交给系统」
-        IPlatformServices posixPlatform = new PosixPlatformServices();
+        // 日志/暂存目录沿用原版 macOS 约定（~/Library/...），Linux 走 XDG 风格目录
+        IPlatformServices posixPlatform = RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
+            ? new PosixPlatformServices(
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Logs", "ai-launcher"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Caches", "ai-launcher", "relay"))
+            : new PosixPlatformServices();
         IScriptBuilder posixScripts = new PosixScriptBuilder();
         return new PlatformServices(posixPlatform, new PosixTerminalLauncher(runner, posixScripts),
             posixScripts, new PosixToolchainAdapter(runner), runner, files,

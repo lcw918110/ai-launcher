@@ -399,3 +399,28 @@ Windows 侧的硬阻塞是靠**换执行场地**解除的：不再试图在本�
 若把"一台机器出三平台安装包"的权重提到最高，Deno Desktop 在安装包交叉生成上更强（`.msi`/`.deb`/`.rpm` 纯 Rust 工具，任意主机生成，仅 `.dmg` 需 Mac），且内置自动更新。代价是预览版 API 未稳定。
 
 **本清单选择 Avalonia 的理由**：成熟度、C# 与 Swift 心智模型接近（Core 移植成本低）、真交叉编译、无 Wine 陷阱。若你愿意接受预览版风险换取最短构建链，可在阶段 0 同时做一个 Deno Desktop 的最小原型对比，再定最终路线。
+
+---
+
+## 10. 修订 5（2026-12-22）：UX/小功能对齐回补 + 测试假绿修复
+
+用户反馈「需求上再和原来的对一下，明显小功能特别是用户体验都没了」。逐条重读 `src/AppDelegate.swift` / `CopyForm.swift` / `CopyRunner.swift` / `SuggestionController.swift` / `docs/02-需求规格.md` 后确认：B4 的「一比一」只对齐了 54 条契约表，原版大量 UX 小功能在新版缺失或有回归。本次全部按「先红后绿」补回（selftest 从 27 项扩到 83 项，全 0 FAIL）：
+
+| 缺失/回归 | 原版出处 | 回补 |
+|---|---|---|
+| 启动区扁平列表、不读 `dirs`、工具启动工作目录误用应用配置目录 | AppDelegate `buildWindow` | 恢复「📂 目录名 + 工具按钮」网格；`ConfigLoader` 解析 `dirs/tools/pathPrepend/copy.defaultFlags`；启动用配置目录 |
+| 无「其他目录」行、无窗口刷新按钮与提示、不注入 `pathPrepend`、首次启动不创建缺省配置 | `otherDirLaunch`/`refresh`/`loadPathPrepend`/`ensureConfigExists` | 全部补齐（`ConfigLoader.DefaultConfigJson`）；`LaunchOptions.PathPrepend` 进启动脚本 |
+| 免密主机联想整体缺失（~/.ssh/config 模糊匹配、0.15s 去抖、↑↓/Enter/Tab/Esc、按触发框回填、mtime 重载） | `SuggestionController.swift` + `CopyForm.swift` | `SshConfig` 纯函数 + VM 去抖缓存 + 键盘/点击 + 回填；候选框仅由用户输入触发 |
+| 拷贝结果不回收：无「等待/运行中 Ns/✅完成/❌失败」、无 6h 上限 | `CopyRunner.swift` outcome watch | 每 2s 轮询日志新增内容，逐字写回状态栏（`CopyPlanner.CopyDoneText/CopyFailText/...`） |
+| 启动没跑起来只写状态栏：无剪贴板脚本路径、无弹窗、无「在 Finder 中显示」 | `AppShell.swift` fallback + alert | 剪贴板 + 应用内模态弹窗 + `RevealInFinder`（mac `open -R`） |
+| 凭据区变可编辑文本框且只有 placeholder；字段标签丢失 | `CopyForm.swift` credRow / 各行 label | 恢复标签（源路径/目标路径/连接串/限速 MB·s/高级提示/刷新提示）与只读凭据区 + tooltip + 「解析结果（只读）」 |
+| 开始拷贝缺空路径校验/相对路径补 host/限速逐字文案；双远端探测阻塞 UI | `makeCopyParams`/`startDirectResolve` | `CopyPlanner.PrepareCopy` 全量校验；直连探测后台执行 + 开始按钮置灰 `CanStartCopy` + 「检测直连…」 |
+| 解析覆盖已有路径、重新解析不更新凭据、状态栏文案缩水 | `parseConn` | 按原版 `applyHostToPath` + 凭据覆盖 + 完整状态栏（含焦点提示/密码去向） |
+| 浏览远端缺起始路径确认、上一级、失败排查弹窗；目录列表常驻 | `browseRemote`/`browseStep`/`handleBrowseStep` | 全部恢复；列表区仅浏览后显示 |
+| 选择…只能选目录（原版文件/目录都行） | `pickPath` | 拆为「选择目录… / 选择文件…」，选完记录焦点框 |
+| 清除中转暂存直接删、无大小/确认/结果文案 | `clearRelayStaging` | 先算占用（`humanSize`）、空则说明、确认才删、报释放大小 |
+| 关闭窗口即退出（原版关窗留进程、点 Dock 重开）；无滚动、无最小尺寸 | 非功能 / `buildWindow` | mac `OnExplicitShutdown` + 关窗隐藏 + `IActivatableLifetime.Activated` 重开；`ScrollViewer` + 480×320 最小尺寸 |
+| 菜单「拷贝/粘贴/全选」死项；窗口内菜单条 | `setupMainMenu` | mac 改用 `NativeMenu`（系统菜单栏，⌘ 快捷键），编辑项作用于聚焦输入框；Win/Linux 保留窗口菜单 |
+| 调试日志缺失、旧 `.command` 不清理、状态栏被「就绪」吞掉 | `debugLog`/`cleanupOldCommandFiles`/单一状态栏 | `DebugLog`（2MB 轮转、追加写）+ 临时脚本 1 天清理 + `ToolsStatus`/`Status` 分开显示 |
+
+**同时发现并修复一处测试假绿（重要）**：三个 xUnit 测试工程 `*.Tests.csproj` 的 `PackageReference` 为空（无 `Microsoft.NET.Test.Sdk`/`xunit`/`xunit.runner.visualstudio`），`dotnet test` 在无测试 SDK 时静默返回 0，门禁只看退出码还硬写「97 条」——实际上自 B2 起一条测试都没跑过。已补包引用并让 `check-b2/b3/b4` 从输出解析真实「通过 N 条」且要求 N>0（当前 Core 29 + Parity 64 + Platform 7 = 100 条全绿；selftest 83 项 0 FAIL）。

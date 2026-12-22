@@ -127,6 +127,52 @@ public static class CopyPlanner
     public static bool NeedsParseReminder(string conn, string user, string host, string port) =>
         ConnectionParser.NeedsParseReminder(conn, user, host, port);
 
+    // 原版 makeCopyParams：空路径校验 → 相对路径用「解析结果」补 host 前缀 → 限速校验 → 方向推导
+    public static CopyPrepResult PrepareCopy(string source, string target, string connUser,
+        string connHost, string connPort, bool preserve, bool resume, string bwText)
+    {
+        var src = source.Trim();
+        var dst = target.Trim();
+        var empty = new CopyParams("", "", preserve, resume, 0);
+        if (src.Length == 0 && dst.Length == 0)
+            return new CopyPrepResult(empty, CopyDirection.local, "请填写源路径和目标路径");
+        if (src.Length == 0) return new CopyPrepResult(empty, CopyDirection.local, "请填写源路径");
+        if (dst.Length == 0) return new CopyPrepResult(empty, CopyDirection.local, "请填写目标路径");
+
+        var connSpec = ConnectionParser.BuildHostSpec(
+            new ConnectionInfo(connUser.Trim(), "", connHost.Trim(), connPort.Trim()));
+        if (NeedsHostPrefix(src))
+        {
+            if (connSpec.Length == 0)
+                return new CopyPrepResult(empty, CopyDirection.local, "源路径看起来是远端相对路径，但未填 IP/主机");
+            src = connSpec + ":" + src;
+        }
+        if (NeedsHostPrefix(dst))
+        {
+            if (connSpec.Length == 0)
+                return new CopyPrepResult(empty, CopyDirection.local, "目标路径看起来是远端相对路径，但未填 IP/主机");
+            dst = connSpec + ":" + dst;
+        }
+
+        var bwTrim = bwText.Trim();
+        var bw = ParseBwlimitMBps(bwTrim);
+        if (bw is null)
+            return new CopyPrepResult(empty, CopyDirection.local,
+                $"限速只接受数字（MB/s，可带小数），留空表示不限速；当前填的是「{bwTrim}」");
+        var p = new CopyParams(src, dst, preserve, resume, bw.Value);
+        return new CopyPrepResult(p, DeriveDirection(src, dst), "");
+    }
+
+    // 非 / 开头、无冒号、且不是远端路径 → 视为远端相对路径（需要用解析结果补 host）
+    private static bool NeedsHostPrefix(string p) =>
+        !PathSyntax.IsRemotePath(p) && !p.StartsWith('/') && !p.Contains(':');
+
+    public static string CopyDoneText(string logName) => $"✅ 拷贝完成（退出码 0）· 日志：{logName}";
+    public static string CopyFailText(int code, string logName) =>
+        $"❌ 拷贝失败（退出码 {code}）· 菜单「工具 → 打开日志目录」看明细 · 日志：{logName}";
+    public static string CopyRunningText(string baseStatus, int secs) => baseStatus + $" · 运行中 {secs}s";
+    public static string CopyWaitingText(string baseStatus) => baseStatus + " · 已交给 Terminal，等待脚本开始";
+
     public static bool ResolveParseTargetIsSource(ParseTargetField lastFocused, string source, string target)
     {
         if (lastFocused != ParseTargetField.none) return lastFocused == ParseTargetField.source;

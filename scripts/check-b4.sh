@@ -47,9 +47,12 @@ if [[ -d "$APP" && -f "$CONTRACT" ]]; then
   grep -rq 'selftest\|SelfTest' "$APP" --include='*.cs' && ok "自测入口存在" || bad "自测入口存在"
 fi
 
-# 全量 dotnet 测试
+# 全量 dotnet 测试：必须真实跑出通过条数（没有测试 SDK 时 dotnet test 会静默返回 0，绝不能只信退出码）
 LOG="$(cd "$ROOT/cross" && dotnet test tests/AiLauncher.Core.Tests/AiLauncher.Core.Tests.csproj -v q --nologo 2>&1 && dotnet test tests/AiLauncher.Parity.Tests/AiLauncher.Parity.Tests.csproj -v q --nologo 2>&1 && dotnet test tests/AiLauncher.Platform.Tests/AiLauncher.Platform.Tests.csproj -v q --nologo 2>&1)"
-if [[ $? -eq 0 ]]; then ok "全量 dotnet 测试（97）"; else bad "全量 dotnet 测试（97）"; print -r -- "$LOG" | tail -20; fi
+RC=$?
+TOTAL="$(print -r -- "$LOG" | grep -oE '通过: +[0-9]+' | grep -oE '[0-9]+' | awk '{s+=$1} END {print s+0}')"
+if [[ $RC -eq 0 && "$TOTAL" -ge 80 ]]; then ok "全量 dotnet 测试（通过 $TOTAL 条）"
+else bad "全量 dotnet 测试（通过 ${TOTAL:-0} 条）"; print -r -- "$LOG" | tail -20; fi
 
 say "----"
 say "B4: $((fail)) FAIL"

@@ -9,9 +9,17 @@ namespace AiLauncher.Platform;
 
 public class PosixPlatformServices : IPlatformServices
 {
+    private readonly string logDir;
+    private readonly string relayDir;
+    public PosixPlatformServices(string logDir = "", string relayDir = "")
+    {
+        this.logDir = logDir; this.relayDir = relayDir;
+    }
     public string HomeDirectory => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     public string TempDirectory => Path.GetTempPath();
     public string ConfigDirectory => Path.Combine(HomeDirectory, ".config", "ai-launcher");
+    public string LogDirectory => logDir.Length > 0 ? logDir : Path.Combine(HomeDirectory, ".local", "state", "ai-launcher", "logs");
+    public string RelayDirectory => relayDir.Length > 0 ? relayDir : Path.Combine(HomeDirectory, ".cache", "ai-launcher", "relay");
     public char PathSeparator => '/';
     public string ShellCommand => "bash";
 }
@@ -22,8 +30,36 @@ public class WindowsPlatformServices : IPlatformServices
     public string TempDirectory => Path.GetTempPath();
     public string ConfigDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ai-launcher");
+    public string LogDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ai-launcher", "logs");
+    public string RelayDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ai-launcher", "relay");
     public char PathSeparator => '\\';
     public string ShellCommand => "powershell.exe";
+}
+
+// 调试日志（原版 /tmp/ai-launcher-debug.log，2MB 轮转）：只追加、按策略轮转，方便排查
+public static class DebugLog
+{
+    public const int SizeLimit = 2 * 1024 * 1024;
+    public static string DefaultPath => Path.Combine(Path.GetTempPath(), "ai-launcher-debug.log");
+
+    public static void Write(string msg, string path = "")
+    {
+        var p = path.Length > 0 ? path : DefaultPath;
+        try
+        {
+            var size = File.Exists(p) ? new FileInfo(p).Length : 0;
+            if (LoggingPolicy.Decide((int)Math.Min(size, int.MaxValue), SizeLimit) == DebugLogDecision.rotate)
+            {
+                var old = LoggingPolicy.RotatedLogPath(p);
+                if (File.Exists(old)) File.Delete(old);
+                File.Move(p, old);
+            }
+            File.AppendAllText(p, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {msg}\n");
+        }
+        catch { /* 日志失败不影响主流程 */ }
+    }
 }
 
 public class ProcessRunner : IProcessRunner
@@ -79,7 +115,12 @@ public class FileLogger : ILogger
     private readonly IFileSystem fs;
     private readonly string path;
     public FileLogger(IFileSystem fs, string path) { this.fs = fs; this.path = path; }
-    public void Log(string message) => fs.WriteText(path, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}\n");
+    public void Log(string message)
+    {
+        var dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        File.AppendAllText(path, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}\n");
+    }
 }
 
 // §3.2 工具链：Core 只认逻辑命令名，这里解析成真实可执行 + 路径风格。
@@ -175,19 +216,36 @@ public class PosixTerminalLauncher : ITerminalLauncher
     public PosixTerminalLauncher(IProcessRunner runner, IScriptBuilder scripts)
     { this.runner = runner; this.scripts = scripts; }
 
+    // FR-4：超过一天的旧启动脚本/标记在下次启动时清理，避免临时目录越攒越多
+    public static void CleanupOldLaunchFiles()
+    {
+        try
+        {
+            var tmp = Path.GetTempPath();
+            var cutoff = DateTime.UtcNow.AddDays(-1);
+            foreach (var f in Directory.EnumerateFiles(tmp, "ai-launcher-*"))
+            {
+                if (!(f.EndsWith(".command") || f.EndsWith(".started") || f.EndsWith(".ps1"))) continue;
+                try { if (File.GetLastWriteTimeUtc(f) < cutoff) File.Delete(f); } catch { /* 单个清理失败忽略 */ }
+            }
+        }
+        catch { /* 临时目录不可读忽略 */ }
+    }
+
     public LaunchReport Launch(string workingDir, string cmdLine, LaunchOptions opt)
     {
         var script = Path.Combine(Path.GetTempPath(), $"ai-launcher-{Guid.NewGuid():N}.command");
         var marker = opt.MarkerPath.Length > 0 ? opt.MarkerPath : LaunchVerdict.StartMarkerPath(script);
-        var body = scripts.BuildCommandScript(cmdLine, Array.Empty<string>(), opt.AutoCloseOnSuccess,
+        var body = scripts.BuildCommandScript(cmdLine, opt.PathPrepend, opt.AutoCloseOnSuccess,
             opt.LogPath, opt.StartNote, marker);
         File.WriteAllText(script, body + "\n; exit;\n");
         try
         {
             runner.Run("/usr/bin/open", new[] { script });
+            CleanupOldLaunchFiles();
             return LaunchReport.Submitted(script);
         }
-        catch { return LaunchReport.OpenFailed(script); }
+        catch { CleanupOldLaunchFiles(); return LaunchReport.OpenFailed(script); }
     }
 
     public string Describe() => "POSIX .command + open";
@@ -204,7 +262,7 @@ public class WindowsTerminalLauncher : ITerminalLauncher
     {
         var script = Path.Combine(Path.GetTempPath(), $"ai-launcher-{Guid.NewGuid():N}.ps1");
         var marker = opt.MarkerPath.Length > 0 ? opt.MarkerPath : LaunchVerdict.StartMarkerPath(script);
-        File.WriteAllText(script, scripts.BuildCommandScript(cmdLine, Array.Empty<string>(),
+        File.WriteAllText(script, scripts.BuildCommandScript(cmdLine, opt.PathPrepend,
             opt.AutoCloseOnSuccess, opt.LogPath, opt.StartNote, marker));
         var line = scripts.BuildLaunchLine(workingDir, "powershell.exe",
             new[] { "-NoExit", "-NoProfile", "-File", script }, opt.Env);
@@ -212,9 +270,10 @@ public class WindowsTerminalLauncher : ITerminalLauncher
         {
             runner.Run("wt.exe", new[] { "-w", "-1", "--startingDirectory", workingDir, "powershell.exe",
                 "-NoExit", "-NoProfile", "-File", script });
+            PosixTerminalLauncher.CleanupOldLaunchFiles();
             return LaunchReport.Submitted(script);
         }
-        catch { return LaunchReport.OpenFailed(script); }
+        catch { PosixTerminalLauncher.CleanupOldLaunchFiles(); return LaunchReport.OpenFailed(script); }
     }
 
     public string Describe() => "Windows Terminal wt.exe -w -1 --startingDirectory + powershell -NoExit";

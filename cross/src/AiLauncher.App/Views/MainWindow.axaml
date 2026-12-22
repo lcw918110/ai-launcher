@@ -1,89 +1,179 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:AiLauncher.App.ViewModels"
+        xmlns:core="using:AiLauncher.Core"
         x:Class="AiLauncher.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
-        Title="AI 启动器" Width="720" Height="560">
+        Title="AI 终端启动器" Width="780" Height="720" MinWidth="480" MinHeight="320">
   <DockPanel>
-    <!-- M01–M08 / K01–K03：菜单（macOS 原生菜单栏、Win/Linux 窗口菜单，控件形态随平台） -->
-    <Menu DockPanel.Dock="Top">
+    <!-- M01–M08 / K01–K03：菜单（Win/Linux 窗口菜单；macOS 在代码里转成系统原生菜单栏） -->
+    <Menu x:Name="MainMenu" DockPanel.Dock="Top">
       <MenuItem Header="文件">
-        <MenuItem Header="退出 AI 启动器" Command="{Binding QuitCommand}" InputGesture="Ctrl+Q" /> <!-- M01/K01 -->
+        <MenuItem x:Name="QuitItem" Header="退出 AI 启动器" Command="{Binding QuitCommand}" InputGesture="Ctrl+Q" /> <!-- M01/K01 -->
       </MenuItem>
       <MenuItem Header="编辑">
-        <MenuItem Header="拷贝" InputGesture="Ctrl+C" /> <!-- M02/K02 -->
-        <MenuItem Header="粘贴" InputGesture="Ctrl+V" /> <!-- M03/K02 -->
-        <MenuItem Header="全选" InputGesture="Ctrl+A" /> <!-- M04/K02 -->
+        <MenuItem x:Name="CopyItem" Header="拷贝" InputGesture="Ctrl+C" Click="OnCopyMenu" /> <!-- M02/K02 -->
+        <MenuItem x:Name="PasteItem" Header="粘贴" InputGesture="Ctrl+V" Click="OnPasteMenu" /> <!-- M03/K02 -->
+        <MenuItem x:Name="SelectAllItem" Header="全选" InputGesture="Ctrl+A" Click="OnSelectAllMenu" /> <!-- M04/K02 -->
       </MenuItem>
       <MenuItem Header="工具">
         <MenuItem Header="打开日志目录" Command="{Binding OpenLogDirCommand}" />        <!-- M05 -->
         <MenuItem Header="打开中转暂存目录" Command="{Binding OpenStagingDirCommand}" /> <!-- M06 -->
         <MenuItem Header="清除中转暂存…" Command="{Binding ClearStagingCommand}" />      <!-- M07 -->
         <MenuItem Header="打开配置文件" Command="{Binding OpenConfigCommand}" />        <!-- M08 -->
-        <Separator />
-        <MenuItem Header="↻ 刷新（重读配置）" Command="{Binding RefreshCommand}" /> <!-- F07 -->
       </MenuItem>
     </Menu>
 
-    <StackPanel Margin="16" Spacing="12">
-      <TextBlock Text="工具" FontWeight="Bold" />
-      <!-- F06：配置随 item 走；按钮 Command 接线到 ViewModel -->
-      <ItemsControl ItemsSource="{Binding Tools}">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate DataType="vm:ToolLaunchItem">
-            <Button Content="{Binding Name}" Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).LaunchToolCommand}"
-                    CommandParameter="{Binding}" Margin="0,2" />
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
+    <ScrollViewer>
+      <StackPanel Margin="18" Spacing="12">
+        <TextBlock Text="AI 终端启动器" FontSize="16" FontWeight="Bold" />
 
-      <TextBlock Text="互拷" FontWeight="Bold" Margin="0,8,0,0" />
-      <!-- C01/C02/C03 源 -->
-      <DockPanel>
-        <Button Content="选择…" Command="{Binding PickSourceCommand}" DockPanel.Dock="Right" />
-        <Button Content="浏览远端" Command="{Binding BrowseSourceCommand}" DockPanel.Dock="Right" />
-        <TextBox PlaceholderText="本地路径 或 user@host:路径" Text="{Binding Source}" GotFocus="OnSourceGotFocus" />
-      </DockPanel>
-      <!-- C04/C05/C06 目标 -->
-      <DockPanel>
-        <Button Content="选择…" Command="{Binding PickTargetCommand}" DockPanel.Dock="Right" />
-        <Button Content="浏览远端" Command="{Binding BrowseTargetCommand}" DockPanel.Dock="Right" />
-        <TextBox PlaceholderText="本地路径 或 user@host:路径" Text="{Binding Target}" GotFocus="OnTargetGotFocus" />
-      </DockPanel>
-      <!-- C07/C08 连接串 -->
-      <DockPanel>
-        <Button Content="解析" Command="{Binding ParseCommand}" DockPanel.Dock="Right" />
-        <TextBox PlaceholderText="粘贴后点「解析」：user@host / ssh://… / host:port" Text="{Binding Connection}" />
-      </DockPanel>
-      <!-- C09–C11 凭据区 -->
-      <StackPanel Orientation="Horizontal" Spacing="8">
-        <TextBox PlaceholderText="用户名" Text="{Binding User}" Width="160" /> <!-- C10 -->
-        <TextBox PlaceholderText="主机名" Text="{Binding Host}" Width="200" />
-        <TextBox PlaceholderText="端口" Text="{Binding Port}" Width="80" />
-      </StackPanel>
-      <!-- F04/T05/T06：远端目录列表（浏览远端后逐项显示：目录 / 结尾点进下一层，文件点选为路径） -->
-      <Button Content="选为远端路径" Command="{Binding UseRemoteDirCommand}" />
-      <ItemsControl ItemsSource="{Binding Suggestions}">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate>
-            <Button Content="{Binding}"
-                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).SelectSuggestionCommand}"
-                    CommandParameter="{Binding}" Margin="0,1" />
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
+        <!-- FR-1 配置驱动的启动网格：每行「📂 目录名」+ 每个工具一个按钮 -->
+        <ItemsControl ItemsSource="{Binding Dirs}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:DirRowViewModel">
+              <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
+                <TextBlock Text="{Binding Label}" Width="150" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Dir}" />
+                <ItemsControl ItemsSource="{Binding Tools}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Orientation="Horizontal" Spacing="6" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ToolLaunchItem">
+                      <Button Content="{Binding Name}"
+                              Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).LaunchToolCommand}"
+                              CommandParameter="{Binding}" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
 
-      <!-- C12–C15 高级选项（D04 默认收起但值仍生效） -->
-      <Button Content="{Binding AdvancedTitle}" Command="{Binding ToggleAdvancedCommand}"
-              ToolTip.Tip="{Binding AdvancedSummary}" />
-      <StackPanel IsVisible="{Binding AdvancedVisible}" Spacing="8" Margin="16,0,0,0">
-        <CheckBox Content="保留属性" IsChecked="{Binding Preserve}" />
-        <CheckBox Content="断点续传" IsChecked="{Binding Resume}" />
-        <TextBox PlaceholderText="不限" Text="{Binding Bwlimit}" />
+        <!-- FR-2 其他目录：先选 CLI，再选目录启动（只选目录） -->
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="📂 其他目录" Width="150" VerticalAlignment="Center" />
+          <ComboBox ItemsSource="{Binding OtherTools}" SelectedItem="{Binding SelectedOtherTool, Mode=TwoWay}" Width="180">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="core:ToolConfig">
+                <TextBlock Text="{Binding Name}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <Button Content="选择目录并启动" Command="{Binding LaunchOtherDirCommand}" />
+        </StackPanel>
+
+        <!-- FR-3 刷新 + 提示 -->
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Content="↻ 刷新（重读配置）" Command="{Binding RefreshCommand}" /> <!-- F07 -->
+          <TextBlock Text="改 ~/.config/ai-launcher/config.json 后点刷新" FontSize="11"
+                     Foreground="Gray" VerticalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Text="{Binding ToolsStatus}" FontSize="11" Foreground="Gray" TextWrapping="Wrap" />
+
+        <Separator />
+        <TextBlock Text="📦 互拷" FontSize="15" FontWeight="Bold" />
+
+        <!-- C01/C02/C03 源路径 -->
+        <DockPanel>
+          <TextBlock Text="源路径" Width="56" VerticalAlignment="Center" DockPanel.Dock="Left" />
+          <Button Content="浏览远端" Command="{Binding BrowseSourceCommand}" DockPanel.Dock="Right" Margin="6,0,0,0" />
+          <Button Content="选择文件…" Command="{Binding PickSourceFileCommand}" DockPanel.Dock="Right" Margin="6,0,0,0" />
+          <Button Content="选择目录…" Command="{Binding PickSourceCommand}" DockPanel.Dock="Right" Margin="6,0,0,0" />
+          <TextBox PlaceholderText="本地路径 或 user@host:路径" Text="{Binding Source, Mode=TwoWay}"
+                   GotFocus="OnSourceGotFocus" TextChanged="OnSourceTextChanged" KeyDown="OnFieldKeyDown" />
+        </DockPanel>
+
+        <!-- C04/C05/C06 目标路径 -->
+        <DockPanel>
+          <TextBlock Text="目标路径" Width="56" VerticalAlignment="Center" DockPanel.Dock="Left" />
+          <Button Content="浏览远端" Command="{Binding BrowseTargetCommand}" DockPanel.Dock="Right" Margin="6,0,0,0" />
+          <Button Content="选择文件…" Command="{Binding PickTargetFileCommand}" DockPanel.Dock="Right" Margin="6,0,0,0" />
+          <Button Content="选择目录…" Command="{Binding PickTargetCommand}" DockPanel.Dock="Right" Margin="6,0,0,0" />
+          <TextBox PlaceholderText="本地路径 或 user@host:路径" Text="{Binding Target, Mode=TwoWay}"
+                   GotFocus="OnTargetGotFocus" TextChanged="OnTargetTextChanged" KeyDown="OnFieldKeyDown" />
+        </DockPanel>
+
+        <!-- C07/C08 连接串 -->
+        <DockPanel>
+          <TextBlock Text="连接串" Width="56" VerticalAlignment="Center" DockPanel.Dock="Left" />
+          <Button Content="解析" Command="{Binding ParseCommand}" DockPanel.Dock="Right" Margin="6,0,0,0" />
+          <TextBox PlaceholderText="粘贴后点「解析」：user@host / ssh://… / host:port"
+                   Text="{Binding Connection, Mode=TwoWay}" TextChanged="OnConnectionTextChanged" KeyDown="OnFieldKeyDown" />
+        </DockPanel>
+
+        <!-- C09–C11 解析结果（只读展示，不是输入控件） -->
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <TextBlock Text="解析结果（只读）" FontSize="11" Foreground="Gray" VerticalAlignment="Center" />
+          <TextBlock Text="用户" FontSize="11" Foreground="Gray" VerticalAlignment="Center" Margin="8,0,0,0" />
+          <TextBox Text="{Binding User}" IsReadOnly="True" Width="120"
+                   ToolTip.Tip="解析结果，只读；要换主机请改连接串再点「解析」" /> <!-- C09 -->
+          <TextBlock Text="主机" FontSize="11" Foreground="Gray" VerticalAlignment="Center" Margin="8,0,0,0" />
+          <TextBox Text="{Binding Host}" IsReadOnly="True" Width="150"
+                   ToolTip.Tip="解析结果，只读；要换主机请改连接串再点「解析」" /> <!-- C10 -->
+          <TextBlock Text="端口" FontSize="11" Foreground="Gray" VerticalAlignment="Center" Margin="8,0,0,0" />
+          <TextBox Text="{Binding Port}" IsReadOnly="True" Width="60"
+                   ToolTip.Tip="解析结果，只读；要换主机请改连接串再点「解析」" /> <!-- C11 -->
+        </StackPanel>
+
+        <!-- C15 高级选项折叠（D04 默认收起但值仍生效） -->
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Content="{Binding AdvancedTitle}" Command="{Binding ToggleAdvancedCommand}"
+                  ToolTip.Tip="{Binding AdvancedSummary}" />
+          <TextBlock Text="默认已开启，点开可改" FontSize="11" Foreground="Gray" VerticalAlignment="Center" />
+        </StackPanel>
+        <StackPanel IsVisible="{Binding AdvancedVisible}" Spacing="8" Margin="16,0,0,0">
+          <StackPanel Orientation="Horizontal" Spacing="16">
+            <CheckBox Content="保留属性" IsChecked="{Binding Preserve, Mode=TwoWay}" /> <!-- C12 -->
+            <CheckBox Content="断点续传" IsChecked="{Binding Resume, Mode=TwoWay}" /> <!-- C13 -->
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBlock Text="限速" FontSize="11" Foreground="Gray" VerticalAlignment="Center" />
+            <TextBox PlaceholderText="不限" Text="{Binding Bwlimit, Mode=TwoWay}" Width="64"
+                     ToolTip.Tip="MB/s，留空不限制；避免大文件占满专线。scp 降级时也生效，tar 流中转不生效" /> <!-- C14 -->
+            <TextBlock Text="MB/s" FontSize="11" Foreground="Gray" VerticalAlignment="Center" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- C16 开始拷贝 / C17 状态栏 -->
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Content="开始拷贝" Command="{Binding StartCopyCommand}" IsEnabled="{Binding CanStartCopy}" />
+          <TextBlock Text="{Binding Status}" TextWrapping="Wrap" VerticalAlignment="Center" MaxWidth="580" />
+        </StackPanel>
+
+        <!-- FR-7 免密主机联想候选（~/.ssh/config，点击或 ↑↓/回车/Tab/Esc） -->
+        <Border IsVisible="{Binding HostSuggestionsVisible}" BorderBrush="Gray" BorderThickness="1"
+                CornerRadius="4" Padding="4">
+          <ItemsControl ItemsSource="{Binding HostSuggestions}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:SuggestionRow">
+                <Button Content="{Binding Display}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).PickHostSuggestionCommand}"
+                        CommandParameter="{Binding Text}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Border>
+
+        <!-- F04/T05/T06：远端目录列表（浏览远端后逐项显示：目录 / 结尾点进下一层，文件点选为路径） -->
+        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding RemoteVisible}">
+          <Button Content="选为远端路径" Command="{Binding UseRemoteDirCommand}" />
+          <Button Content="上一级" Command="{Binding RemoteUpCommand}" />
+        </StackPanel>
+        <ItemsControl ItemsSource="{Binding Suggestions}" IsVisible="{Binding RemoteVisible}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="x:String">
+              <Button Content="{Binding}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                      Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).SelectSuggestionCommand}"
+                      CommandParameter="{Binding}" Margin="0,1" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
       </StackPanel>
-      <!-- C16 开始拷贝 / C17 状态栏 -->
-      <Button Content="开始拷贝" Command="{Binding StartCopyCommand}" />
-      <TextBlock Text="{Binding Status}" TextWrapping="Wrap" /> <!-- C17/D06 -->
-    </StackPanel>
+    </ScrollViewer>
   </DockPanel>
 </Window>
