@@ -314,7 +314,7 @@ Windows 侧的硬阻塞是靠**换执行场地**解除的：不再试图在本�
 
 **关键发现（影响设计）**：终端模拟器**不回传 CLI 的真实退出码**——实测 `script -c "exit 42"` 返回 0 而非 42，Windows 侧同样按"不验退出码"设计。这印证 ai-launcher 现有设计（靠 `<script>.started` 标记文件实证 + 超时兜底）是正确的，三平台必须沿用这套实证模型。§3 terminal 适配器的验收只验标记文件与日志落盘，不验退出码回传。
 
-**本轮修掉的自动化自身缺陷**（都是真跑才暴露的，静态检查抓不到）：① Windows PowerShell 5.1 把无 BOM 的 UTF-8 当 ANSI，中文字符串字面量解析失败 → 闸门脚本改纯 ASCII，5.1/7 通用；② `pipefail` 下 `find | head` 触发 SIGPIPE，VM 启动脚本静默退出 → 改 `find -print -quit`；③ `gh run list` 的 workflow 过滤参数是 `-w` 不是 `-W`。
+**本轮修掉的自动化自身缺陷**（都是真跑才暴露的，静态检查抓不到）：① Windows PowerShell 5.1 把无 BOM 的 UTF-8 当 ANSI，中文字符串字面量解析失败 → 闸门脚本改纯 ASCII，5.1/7 通用；② `pipefail` 下 `find | head` 触发 SIGPIPE，VM 启动脚本静默退出 → 改 `find -print -quit`；③ `gh run list` 的 workflow 过滤参数是 `-w` 不是 `-W`；④ cloud-init 的 `runcmd` 只在实例首跑，复用已初始化镜像时 `/tmp/gate-ready` 会随重启消失 → 就绪判定改为"SSH 真的能连上"，冷启动复跑通过。
 
 **残留边界**：Linux 闸门用 `script` 分配伪终端等价"真终端窗口"，未验证 gnome-terminal/konsole 的 `--wait` 参数（VM 磁盘满导致 Xvfb 未装成，且 TCG 下 apt 极慢）；Windows 闸门验证的是 CI 镜像上的 Windows Terminal，用户机器上自定义终端配置仍需在 B6 双轨期确认。由于启动实证不依赖终端品牌、只依赖"脚本在真 TTY 里被执行"，这两项不影响阶段 0 结论；若产品要支持"指定终端模拟器"配置，需在 B6 前补测。
 
