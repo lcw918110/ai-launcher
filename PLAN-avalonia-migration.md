@@ -298,19 +298,25 @@ Parity 输入集应覆盖：连接串解析（含端口/密码/括号 IPv6）、
 
 阶段 0 是**闸门**：不通就不要投入后面五个阶段。
 
-#### 阶段 0 实测结果（2026-12-22，qemu + Ubuntu ARM64 云镜像）
+#### 阶段 0 实测结果（2026-12-22，三平台全部无人值守跑通）
 
-本机 Apple Silicon 在 agent 沙箱内 HVF 不可用（`HV_NO_DEVICE`），已降级 TCG 软件模拟跑 Linux VM；brew 的 `sandbox-exec` 在沙箱内被拒，靠手动解压 bottle + 修 install name 装成 qemu。验证脚本在 `~/ai-launcher-gate/`（01 启动 / 02 等待 / 03 Mac 闸门 / 04 Linux 闸门可复现），外网下载走系统代理。
+本机 Apple Silicon 在 agent 沙箱内 HVF 不可用（`HV_NO_DEVICE`），Linux VM 降级 TCG 软件模拟；brew 的 `sandbox-exec` 在沙箱内被拒，靠手动解压 bottle + 修 install name 装成 qemu。本机外网下载走系统代理（`HTTP_PROXY`/`HTTPS_PROXY`），CI 侧由 runner 直连。
+
+**一键复跑**：`gate/run-stage0.sh` —— Mac 本机闸门 → Linux qemu VM 闸门 → Windows GitHub Actions 闸门（`gh` 触发并轮询），证据汇总到 `~/ai-launcher-gate/stage0-summary.txt`。闸门脚本与最小 cloud-init 配置已纳入仓库 `gate/`；私钥和镜像留在本机，不入库。
 
 | 平台 | 闸门结果 | 证据 |
 |---|---|---|
 | **macOS** | **PASS** | `app --selftest` 端到端 PASS、0 FAIL；标记文件实证 PASS；保活 `exec "${SHELL}" -il` 语法与结构 PASS |
-| **Linux** | **PASS**（终端链路） | qemu VM 内 `script` 分配伪终端跑落盘脚本：`.started` 标记写入、**`[ -t 0 ]` = yes（真 TTY）**、CLI 日志落盘，全部实证通过 |
-| **Windows** | **未验证**（硬阻塞） | 本机无 Windows ARM64 环境；微软官方 VHDX 需登录 Insider 账号下载，无法全自动获取；`wt.exe` 链路只能静态分析 + 真机脚本，不能在本机无人值守实测 |
+| **Linux** | **PASS**（终端链路） | qemu VM 内 `script` 分配伪终端跑落盘脚本：`.started` 标记写入、**`[ -t 0 ]` = yes（真 TTY）**、CLI 日志落盘。冷启动（`gate/01-boot-vm.sh` + `02`）已复跑验证 |
+| **Windows** | **PASS**（真机 runner） | GitHub Actions `windows-latest`（Windows NT 10.0.26100）run `50965047262`：`wt.exe` 找到且 1s 内写出标记、`TTY=yes`、CLI 日志落盘；内置 `ssh.exe` 在 `C:\Windows\System32\OpenSSH`；cwRsync 6.5.0 SHA256 校验一致；rsync 首轮 1MB 限速 2.2s、第二轮传输 0 文件（增量）、`--partial-dir` 预置半文件后续传 SHA256 一致 |
 
-**关键发现（影响设计）**：终端模拟器**不回传 CLI 的真实退出码**——实测 `script -c "exit 42"` 返回 0 而非 42。这印证 ai-launcher 现有设计（靠 `<script>.started` 标记文件实证 + 超时兜底，而不是读退出码）是正确的，三平台必须沿用这套实证模型，不能改成"读终端退出码"。§3  terminal 适配器的验收应只验标记文件与日志落盘，不验退出码回传。
+Windows 侧的硬阻塞是靠**换执行场地**解除的：不再试图在本机下载需登录的 Windows VHDX，改为把闸门脚本放到 GitHub Actions 的真 Windows runner 上跑，全程无人值守、证据以 artifact 回传。
 
-**残留边界**：Linux 闸门用 `script` 分配伪终端等价"真终端窗口"；未验证 gnome-terminal/konsole 的 `--wait` 参数（VM 磁盘满导致 Xvfb 未装成，且 TCG 下 apt 极慢）。由于 ai-launcher 的启动实证本就不依赖终端品牌、只依赖"脚本在真 TTY 里被执行"，该差异不影响阶段 0 结论；但若产品要支持"指定终端模拟器"配置，需在 B6 前补测。`wt.exe` 同理。
+**关键发现（影响设计）**：终端模拟器**不回传 CLI 的真实退出码**——实测 `script -c "exit 42"` 返回 0 而非 42，Windows 侧同样按"不验退出码"设计。这印证 ai-launcher 现有设计（靠 `<script>.started` 标记文件实证 + 超时兜底）是正确的，三平台必须沿用这套实证模型。§3 terminal 适配器的验收只验标记文件与日志落盘，不验退出码回传。
+
+**本轮修掉的自动化自身缺陷**（都是真跑才暴露的，静态检查抓不到）：① Windows PowerShell 5.1 把无 BOM 的 UTF-8 当 ANSI，中文字符串字面量解析失败 → 闸门脚本改纯 ASCII，5.1/7 通用；② `pipefail` 下 `find | head` 触发 SIGPIPE，VM 启动脚本静默退出 → 改 `find -print -quit`；③ `gh run list` 的 workflow 过滤参数是 `-w` 不是 `-W`。
+
+**残留边界**：Linux 闸门用 `script` 分配伪终端等价"真终端窗口"，未验证 gnome-terminal/konsole 的 `--wait` 参数（VM 磁盘满导致 Xvfb 未装成，且 TCG 下 apt 极慢）；Windows 闸门验证的是 CI 镜像上的 Windows Terminal，用户机器上自定义终端配置仍需在 B6 双轨期确认。由于启动实证不依赖终端品牌、只依赖"脚本在真 TTY 里被执行"，这两项不影响阶段 0 结论；若产品要支持"指定终端模拟器"配置，需在 B6 前补测。
 
 ### 7.1 可回滚批次（按"影响半径"重排，每批独立可退）
 

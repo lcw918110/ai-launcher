@@ -7,12 +7,15 @@ set -euo pipefail
 BASE="$HOME/ai-launcher-gate"
 S="$BASE/ssh.sh"
 
-echo "===== 等待 cloud-init 就绪（最多 300 秒）====="
+# 等 SSH 可用，而不是等 /tmp/gate-ready：
+# cloud-init 的 runcmd 只在实例首次启动跑；复用已初始化镜像时 /tmp 会被清空，
+# 标记文件消失但 sshd 已就绪。SSH 可用才是闸门真正的前置条件。
+echo "===== 等待 VM SSH 就绪（最多 450 秒）====="
 READY=0
-for i in $(seq 1 60); do
-  if $S "test -f /tmp/gate-ready" 2>/dev/null; then
-    echo "cloud-init 就绪（第 ${i} 次探测）"
-    $S "cat /tmp/gate-ready" 2>/dev/null
+for i in $(seq 1 90); do
+  if $S "true" 2>/dev/null; then
+    echo "SSH 就绪（第 ${i} 次探测）"
+    $S "cat /tmp/gate-ready 2>/dev/null || echo '(gate-ready 标记已随重启清空，SSH 已就绪)'"
     READY=1
     break
   fi
@@ -20,7 +23,7 @@ for i in $(seq 1 60); do
   sleep 5
 done
 echo
-[[ "$READY" = "1" ]] || { echo "cloud-init 超时未就绪" >&2; exit 1; }
+[[ "$READY" = "1" ]] || { echo "VM SSH 超时未就绪" >&2; exit 1; }
 
 echo
 echo "===== VM 基础信息 ====="
