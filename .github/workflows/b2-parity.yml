@@ -13,8 +13,8 @@ on:
 
 jobs:
   parity:
-    # golden 导出依赖 swiftc，必须 macOS；用 Intel runner 规避 arm64 容量排队
-    runs-on: macos-14
+    # golden 导出依赖 swiftc，必须 macOS；macos-13 是 Intel x64，规避 arm64 容量排队与不支持问题
+    runs-on: macos-13
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
