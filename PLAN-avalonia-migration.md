@@ -1,0 +1,342 @@
+# Avalonia 跨平台迁移落地清单
+
+> 状态：**规划，未实施**。现有 Swift/AppKit 版（0.5.9）保持不动，本清单是并行推进的蓝图。
+> 目标：**现有功能一比一复刻 + 三平台兼容是唯一新增特性**；一套代码、一台 Mac 交叉编译产出 Windows / macOS / Linux 三平台可用程序与安装包。
+> 修订 3（2026-12-22）：落实两项范围决策——① UI 采"功能与操作流程一比一、控件形态随平台"（§4.1），不做像素级复刻；② 跨平台命令行工具走适配器（§3.2），Windows 内置 OpenSSH 管 ssh/scp、rsync 经 WSL/cwRsync，能力不降级。前两轮修订见 §0 与 §7.1。
+
+---
+
+## 0. 硬约束与已核实事实
+
+| 项 | 事实 | 来源 |
+|---|---|---|
+| 当前构建链 | `swiftc -target arm64-apple-macos` + `lipo` + `hdiutil` + `PlistBuddy` + `codesign`，CI 锁 `macos-15`；无跨平台能力 | `scripts/build.sh`、`package.sh`、`.github/workflows/*` |
+| 源码规模 | 3,250 行：Core 1,350（纯函数为主）、AppDelegate 743、CopyForm 586、CopyRunner 305、AppShell 138、Suggestion 113、main 15 | `wc -l src/*.swift` |
+| Flutter / Tauri | 桌面不支持单机交叉编译（须在目标 OS 构建）| 官方文档 + 实测项目 |
+| Electron | Windows NSIS 需 Wine；缺 Wine 时静默产出损坏卸载器 | 实测案例 |
+| Deno Desktop | `--all-targets` 可单机出 5 目标，但预览版 API 未稳定；`.msi`/`.deb`/`.rpm` 纯 Rust 可跨平台生成，仅 `.dmg` 需 Mac | Deno 2.9 文档 |
+| Avalonia | `dotnet publish -r <RID> --self-contained` 纯托管交叉发布，不需目标平台工具链；安装包工具各有平台要求 | .NET / Avalonia 文档 |
+| Windows ssh/scp | **内置 OpenSSH 客户端**（Win10 1809+/Win11，`C:\Windows\System32\OpenSSH`，可经可选功能启用），版本随镜像；读 `%USERPROFILE%\.ssh\config`，语法与 macOS/Linux 一致 | 微软 OpenSSH 文档 + 2026 实测 |
+| Windows rsync | **无内置**。成熟路径：WSL 装 rsync（路径 `/mnt/c/...`）、cwRsync 独立 exe（路径 `/cygdrive/c/...`，免费版即客户端）。`sftp -a`/`reput` 续传须 SHA256 对账、`robocopy` 不支持 SSH——均不能替代 rsync 核心能力 | 2026 多源实测 |
+| 本机命令依赖 | `Core.swift` 用 `rsync`/`ssh`/`scp`/`tar`，`sshListDir` 硬编码 `/usr/bin/ssh`，`defaultPathPrepend` 是 macOS 路径；这是"一比一复刻"在 Windows 上的真实缺口 | `src/Core.swift`、`src/AppShell.swift` |
+
+**必须承认的边界**：所谓"单机出三平台"在**可执行程序**层面完全成立；在**安装包**层面仍有一处宿主依赖——macOS `.dmg` 要 `hdiutil`（你就在 Mac 上，无障碍），Linux `.deb` 要 `dpkg-deb`（Mac 上没有）。应对见 §5 的策略选择。
+
+---
+
+## 1. 工程结构（建议独立新仓库，不污染稳定版）
+
+```
+ai-launcher-cross/                    # 新仓库；稳定版留在 ai-launcher 原地
+├── AiLauncher.sln
+├── src/
+│   ├── AiLauncher.Core/              # 纯逻辑，零平台依赖、零 Avalonia 依赖
+│   │   ├── Models.cs                 # CopyConfig / CopyParams / ConnectionInfo / ToolConfig ...
+│   │   ├── ConnectionParser.cs       # parseConnection / splitHostPort / resolveParseTarget ...
+│   │   ├── CommandBuilder.cs         # buildCopyCommand / buildRelayCopyCommand（rsync 参数，平台中性）
+│   │   ├── CopyPlanner.cs            # deriveDirection / resolveDirectRoute / buildFillPlan ...
+│   │   ├── LaunchVerdict.cs          # startMarkerPath / launchStartVerdict / launchOpenFailedNotice ...
+│   │   ├── ConfigStore.cs            # defaultConfigJSON / loadConfig（序列化，IO 走接口）
+│   │   └── Ports.cs                  # 下方 §3 的全部接口定义
+│   ├── AiLauncher.Platform/          # 平台适配器实现
+│   │   ├── IScriptBuilder.cs         # §2.4：脚本生成抽象（Core 不碰 shell 方言）
+│   │   ├── PosixScriptBuilder.cs     # macOS + Linux 的 zsh/sh 脚本
+│   │   ├── PowerShellScriptBuilder.cs# Windows 脚本 + $env: 注入
+│   │   ├── MacTerminalLauncher.cs    # .command + /usr/bin/open + AppleScript 关窗
+│   │   ├── WindowsTerminalLauncher.cs# wt.exe + PowerShell profile 保活
+│   │   ├── LinuxTerminalLauncher.cs  # 终端模板适配器（gnome-terminal/konsole/xterm）
+│   │   ├── ProcessRunner.cs          # ssh 探测 / rsync flavor 探测
+│   │   ├── FileSystem.cs             # 路径、日志、临时目录、配置文件
+│   │   └── Dialogs.cs                # 文件选择 / 剪贴板 / 通知 / 定时器
+│   └── AiLauncher.App/               # Avalonia UI + 依赖注入装配
+│       ├── App.axaml / App.axaml.cs
+│       ├── ViewModels/               # MenuViewModel / CopyFormViewModel / ToolBarViewModel
+│       ├── Views/                    # MenuBarView / CopyFormView / SuggestionsView
+│       ├── Program.cs                # 按 OS 注册平台实现
+│       └── SelfTest/                 # 对应 --selftest 的 GUI 自测
+├── tests/
+│   ├── AiLauncher.Core.Tests/        # 对应 tests/main.swift（xUnit）
+│   ├── AiLauncher.Wiring.Tests/      # 对应 check-ui-wiring.sh（反射 + 源码检查）
+│   └── AiLauncher.Parity.Tests/      # 双平台对照（防漂移，见 §6）
+├── golden/                           # Swift 基线导出的输入→输出 JSON，供 Parity 比对
+├── scripts/
+│   ├── build-all.sh                  # 一条命令出三平台可执行
+│   ├── package-mac.sh / package-win.ps1 / package-linux.sh
+│   ├── export-golden.sh              # 从旧 Swift Core 导出基线
+│   └── check-docs.sh                 # 迁移版本号/一致性检查
+└── PLAN-avalonia-migration.md
+```
+
+依赖方向严格单向：`App → Platform → Core`。Core 不引用 Platform、不引用 Avalonia，保证可独立测试与复用。
+
+---
+
+## 2. Core 移植映射表
+
+### 2.1 纯函数（逻辑照搬，签名换成 C# 惯用法）
+
+| Swift | C# | 备注 |
+|---|---|---|
+| `stripBrackets` / `splitHostPort` / `looksLikeHost` | `ConnectionParser.*` | 字符串处理，几乎逐行翻译 |
+| `parseConnection(_:)` → `ConnectionInfo` | `Parse(string) → ConnectionInfo` | tuple 改 record |
+| `buildHostSpec` / `maskSecret` / `remotePathArg` | `ConnectionParser.*` | — |
+| `shellQuote` / `shellArg` / `validEnvKey` / `buildEnvExportLine` | `ShellSyntax.*` | **仅 macOS 方言**——生成 `export K='V'`、单引号转义，见 §2.4 |
+| `remoteHostSepIndex` / `isRemotePath` / `splitRemotePath` / `splitRemoteSpec` | `PathSyntax.*` | Swift `String.Index` → C# `int` 下标，注意 UTF-16 差异 |
+| `ParseTargetField` / `resolveParseTarget` / `applyHostToPath` / `buildFillPlan` | `CopyPlanner.*` | 解析回填的业务规则，照搬 |
+| `CopyDirection` / `deriveDirection` / `CopyRoute` / `resolveDirectRoute` | `CopyPlanner.*` | enum → C# enum |
+| `BrowseHostPlan` / `validBrowseHost` / `browseHostPlan` | `CopyPlanner.*` | 浏览远端前置校验，照搬 |
+| `passwordNotice` / `advancedSummary` | `CopyPlanner.*` | 中文文案常量直接保留 |
+| `RsyncFlavor` / `parseRsyncFlavor` | `RsyncFlavor` / `ParseVersion(string)` | 只移解析，探测移到适配器 |
+| `parseBwlimitMBps` / `bwlimitFlag` / `safeFileComponent` | `CopyPlanner.*` | — |
+| `CopyOutcome` / `parseCopyLogOutcome` | `CopyPlanner.*` | 日志解析 |
+| `humanSize` / `shortHash` / `dirLabel` | `Formatting.*` | — |
+| `buildCopyCommand` / `buildRelayCopyCommand` / `buildRelayResumeCommand` | `CommandBuilder.*` | rsync 参数拼装，平台中性；`root` 参数保留注入，便于测试 |
+| `buildCopyScriptLine` / `buildToolLaunchLine` / `buildCommandScript` / `remotePathArg` / `buildPathExport` | `IScriptBuilder`（**见 §2.4**） | **内嵌 shell 方言，不可照搬**——从"纯函数"移出 |
+| `LaunchStart` / `startMarkerPath` / `launchStartVerdict` / `launchNotStartedNotice` / `launchOpenFailedNotice` / `LaunchReport` | `LaunchVerdict.cs` | 启动实证判定，照搬（判定逻辑平台中性，只依赖"标记文件"这个抽象） |
+| `DebugLogDecision` / `debugLogDecision` / `rotatedLogPath` | `LoggingPolicy.*` | 日志轮转判定 |
+| `buildDirectProbeCommand` / `buildLocalProbeCommand` | `CommandBuilder.*` | — |
+| `remoteJoin` / `remoteParent` / `splitDirAndName` / `buildPathExport` | `PathSyntax.*` | — |
+
+### 2.2 副作用函数（逻辑留 Core，IO 走接口注入）
+
+| Swift | C# 处理 | 注入的接口 |
+|---|---|---|
+| `sshListDir`（`/usr/bin/ssh`） | 逻辑保留，进程调用走 `IProcessRunner` | `IProcessRunner` |
+| `rsyncFlavor()` / `hasRsync()` | 探测走 `IProcessRunner`，解析仍用 `ParseVersion` | `IProcessRunner` |
+| `copyLogRoot` / `relayStagingRoot`（`NSHomeDirectory`） | home 由 `IPlatformServices.HomeDirectory` 提供 | `IPlatformServices` |
+| `copyLogPath` / `relayStagingDir` | 保留纯函数签名，`root` 显式传入 | — |
+| `readNewText` / `directorySizeBytes` / `fileModificationDate` | 走 `IFileSystem` | `IFileSystem` |
+| `debugLog`（含轮转） | 判定用 `LoggingPolicy`，写入走 `ILogger` | `ILogger` |
+| `loadPathPrepend` / `ensureConfigExists` / `loadConfig` / `loadCopyConfig` | JSON 序列化留 Core，读写走 `IConfigStore` | `IConfigStore` |
+| `encodeCopyMemory` / `decodeCopyMemory` / `loadCopyMemory` / `saveCopyMemory` | 同上 | `IConfigStore` |
+| `loadSSHKnownHosts`（`~/.ssh/config`） | 解析逻辑留 Core，读文件走 `IFileSystem` | `IFileSystem` |
+| `encodeJSON` / `defaultConfigJSON` | `System.Text.Json` 直接替换 | — |
+| `configPath` / `debugLogPath` / `launchStartGraceSeconds` 等全局常量 | 收进 `AppConstants` 静态类，值按平台可覆盖 | `IPlatformServices` |
+
+### 2.3 UI / 启动层（不移植，重写）
+
+AppDelegate / CopyForm / CopyRunner / SuggestionController / AppShell 全部重写为 Avalonia `ViewModel + View`。**不要把 AppKit 控件代码直译**——按"控件 → 命令/属性绑定 → 接线契约"重新设计，见 §4。
+
+### 2.4 关键更正：脚本生成函数不是平台中性（初版勘误）
+
+初版把下列函数归入"纯函数照搬"是**错误的**。核实源码后发现它们输出的是 **zsh 脚本文本**，跨平台时不成立：
+
+| 函数 | 内嵌的 macOS/zsh 假设 | 照搬到 Windows 的后果 |
+|---|---|---|
+| `shellQuote` / `shellArg` | 单引号转义、`$` 通配语义（注释明写"在 zsh 里"） | PowerShell 里单引号转义规则不同，`$` 不展开成预期值 |
+| `buildEnvExportLine` | `export K='V'` | PowerShell 无 `export`，应为 `$env:K = 'V'` |
+| `buildToolLaunchLine` | `cd '…' && export … && clear && cmd ; exec "${SHELL:-/bin/zsh}" -il` | `clear`/`$SHELL`/`-il` 都不存在；`exec` 语义不同 |
+| `buildCommandScript` | `#!/bin/zsh`、`$(tty)`、`osascript` 按 tty 关窗、`date '+%F %T'`、`[ $_rc -eq 0 ]` | 全是 macOS 专属，PowerShell 无法执行 |
+| `remotePathArg` / `buildPathExport` | `~` 由远端 shell 展开、`export PATH=…` | 远端 shell 语义另算、本地 PATH 语法不同 |
+
+**处理方式**：把这些函数从 Core 移到平台层，定义 `IScriptBuilder` 接口（`BuildLaunchLine` / `BuildCommandScript` / `Quote` / `EnvExport`），每个平台一个实现：
+
+- `PosixScriptBuilder`：照搬现有逻辑（macOS + Linux，Linux 关窗改成终端自身能力）。
+- `PowerShellScriptBuilder`：用 `$env:`、`Set-Location`、`-NoExit`，关窗靠进程句柄或窗口标题。
+
+**连带影响**：原清单说"三平台都必须保留标记文件实证"——对，但**生成标记文件的那行脚本**由各平台 builder 产出，不是 Core。Core 只保留 `startMarkerPath` / `launchStartVerdict` 这类**判定**逻辑（平台中性）。这是移植边界最重要的一条，直接决定阶段 1 的 Parity 测试能不能写对。
+
+---
+
+## 3. 平台适配器接口（Core 依赖的唯一抽象）
+
+```csharp
+public interface IPlatformServices {
+    string HomeDirectory { get; }
+    string TempDirectory { get; }
+    string ConfigDirectory { get; }   // macOS/Linux: ~/.config/ai-launcher；Windows: %APPDATA%/ai-launcher
+    char   PathSeparator { get; }
+    string ShellCommand { get; }      // zsh / powershell / bash
+}
+
+public interface ITerminalLauncher {
+    LaunchReport Launch(string workingDir, string cmdLine, LaunchOptions opt);
+    string Describe();                // 自测与诊断用
+}
+
+public interface IProcessRunner {
+    ProcessResult Run(string file, IReadOnlyList<string> args, int timeoutMs = 10000);
+}
+
+public interface IFileSystem {
+    bool Exists(string path);
+    string ReadText(string path);
+    void WriteText(string path, string content);
+    long Size(string path);
+    DateTimeOffset? ModificationTime(string path);
+    IReadOnlyList<string> List(string dir);
+    void Delete(string path);
+}
+
+public interface IConfigStore {
+    T? Load<T>(string name);
+    void Save<T>(string name, T value);
+}
+
+public interface ILogger { void Log(string message); }
+public interface IClipboard { void SetText(string s); string? GetText(); }
+public interface IDialogService { string? PickDirectory(string message); void Reveal(string path); }
+public interface INotifier { void Alert(string title, string body, params string[] buttons); void Toast(string body); }
+public interface ITimerService { IDisposable After(TimeSpan delay, Action callback); }
+```
+
+`Program.cs` 按 `RuntimeInformation.IsOSPlatform` 注册三套实现；**平台判断只出现在这里**，散落到业务代码即判失败（可加 lint 规则）。
+
+### 3.1 终端启动层（三平台差异最大，单独设计）
+
+`LaunchOptions` 统一承载：`AutoCloseOnSuccess`、`LogPath`、`StartNote`、`MarkerPath`、`Env`、`Args`。各平台实现负责把"命令 + 选项"变成真终端里的交互式进程：
+
+- **macOS**：沿用现有 `.command` + `/usr/bin/open` + 标记文件实证 + AppleScript 关窗。这是已验证路径，原样搬。
+- **Windows**：`wt.exe new-tab --startingDirectory <dir> powershell -NoExit -Command <line>`；`-NoExit` 实现"退出 CLI 后终端还在"。退出码靠脚本尾 `echo $LASTEXITCODE` + 日志回读，不靠进程句柄。
+- **Linux**：抽象成**终端命令模板**（配置项，默认按 `$TERM` / 探测到的终端给模板：gnome-terminal `-- bash -c '...; exec bash'`、konsole、xterm）。承认覆盖有限，其余让用户填模板——与现有 `tools[].args` 的"可配置不写死"思路一致。
+
+三平台都必须保留**标记文件实证**：`open`/`wt`/终端命令返回 0 不等于脚本真跑了，靠 `<script>.started` 判定 + 超时兜底。这是现有实现里最值钱的经验，不能丢。
+
+### 3.2 工具链适配器（Windows 缺 rsync/ssh 的解法）
+
+Core 里的 `buildCopyCommand` / `sshListDir` / `rsyncFlavor` 现在默认系统里有 `rsync`/`ssh`/`scp`。**适配器模式**：Core 只认逻辑命令名，由平台层解析成真实可执行 + 参数风格 + 路径转换，平台判断只在 `Program.cs` 装配处出现。
+
+```
+public interface IToolchainAdapter {
+    ToolResolution Resolve(string logicalTool);   // "ssh"/"scp"/"rsync"/"tar"
+    string ToLocalPath(string userPath);          // Windows: C:\x → /mnt/c/x 或 /cygdrive/c/x
+}
+public record ToolResolution(string Executable, IReadOnlyList<string> PrefixArgs,
+                             string PathStyle, string? MissingHint);
+```
+
+| 平台 | ssh / scp | rsync | tar |
+|---|---|---|---|
+| macOS | 系统 `/usr/bin/ssh` | 系统 rsync（openrsync 阉割版，沿用 `parseRsyncFlavor` 探测降级） | `/usr/bin/tar` |
+| Linux | 系统 ssh | 系统 rsync（完整版） | 系统 tar |
+| Windows | 内置 OpenSSH（`C:\Windows\System32\OpenSSH\ssh.exe`），缺失时 `MissingHint` 指向"启用 OpenSSH 客户端可选功能" | **按优先级探测**：① WSL 内 rsync（`wsl rsync ...`，路径转 `/mnt/c/...`）② cwRsync（`rsync.exe`，路径转 `/cygdrive/c/...`）③ 都没有则 `MissingHint` 给安装指引 | WSL/系统自带 tar |
+
+**能力红线**：一比一复刻要求增量、断点续传（`--partial --partial-dir`）、限速（`--bwlimit`）全部保留。因此 Windows 的 rsync **不降级**成 `sftp -a`/`robocopy`——后者无增量/限速/SSH 语义，续传还需 SHA256 对账，行为对不上就是复刻失败。探测不到合格 rsync 时**明确报错并给安装指引**，不静默退化。
+
+**对 Parity 的影响**：`CommandBuilder` 仍拼逻辑命令（平台中性、进 Parity）；"逻辑命令 → 真实可执行"的转换在适配器层（不进 Parity，各平台写各自 golden）。这与 §2.4 的 `IScriptBuilder` 边界正交——一个管"命令怎么拼"，一个管"命令由谁执行"。
+
+---
+
+## 4. UI 重写与接线契约
+
+### 4.1 范围决策：功能一比一，控件形态随平台
+
+"一比一复刻"的验收定义（本次已确认）：**菜单项、字段、默认值、提示文案、操作顺序、快捷键语义一致；控件外观与交互形态随平台原生**。否决像素级复刻——Avalonia 原生菜单在 macOS 是系统菜单栏、Windows 是窗口菜单、Linux 各异，`NSPopover` 无跨平台对应物，强行复刻等于自造控件，还会抵消跨平台框架的价值。
+
+据此建立**操作契约清单**作为一比一的验收物（替代截图比对）：逐条列出现有版的菜单项、表单字段、默认值、提示文案、启动/浏览/拷贝流程步骤、快捷键，新 app 逐项对齐；清单条目与 GUI 自测用例一一对应，缺项即不算复刻完成。
+
+Avalonia 采用 `ViewModel + 数据绑定`，不用 code-behind 手动找控件。现有菜单结构映射：
+
+| AppKit | Avalonia | 对应 ViewModel |
+|---|---|---|
+| 菜单栏 + 目录分组 + 工具按钮 | `Menu` / `NativeMenu` + `ItemsControl` | `MenuViewModel`（工具项带 `ToolConfig`） |
+| `toolPopup` + `ToolLaunchButton.tool` | `ComboBox` + `ToolLaunchItem.Tool` | 配置随 item 走，不引入全局状态 |
+| `CopyForm`（源/目标/连接串/凭据） | `CopyFormView` + `CopyFormViewModel` | 字段绑定 + `ICommand` |
+| 高级选项折叠（`optRow.isHidden`） | `IsVisible` 绑定，默认 `false` | 保留"默认选中但隐藏"语义 |
+| 联想弹层 `SuggestionController` | `Popup` + 列表绑定 | 复用 `buildFillPlan` 判定 |
+| `NSOpenPanel` / `NSPasteboard` / `NSAlert` | `IDialogService` / `IClipboard` / `INotifier` | 走接口，便于自测 |
+
+接线检查（`check-ui-wiring.sh` 的替代）改为两步：
+1. **静态**：扫描每个 `Button` 的 `Command` 绑定是否存在于 ViewModel（反射或源码正则），禁止"只创建不接线"。
+2. **动态**：自测通过 `ICommand.Execute` 触发真人等价操作，断言状态变化——**禁止直接设状态变量**，延续现有 GUI 自测铁律。
+
+---
+
+## 5. 三平台打包脚本
+
+### 5.1 一键出可执行（`scripts/build-all.sh`）
+
+```sh
+RIDS="win-x64 osx-arm64 osx-x64 linux-x64 linux-arm64"
+for rid in $RIDS; do
+  dotnet publish src/AiLauncher.App -c Release -r "$rid" \
+    --self-contained true \
+    -p:PublishSingleFile=true \
+    -p:EnableCompressionInSingleFile=true \
+    -o "dist/$rid"
+done
+```
+
+### 5.2 安装包策略（关键取舍）
+
+| 平台 | 推荐方案 | 宿主要求 | 备注 |
+|---|---|---|---|
+| Windows | **MSIX**（WiX v4 / `winapp pack`，纯 .NET 工具链） | 可在 Mac 生成；正式签名需 Windows 证书 | 选它是为**避开 Wine**；若改用 NSIS 又回到 Wine 陷阱 |
+| macOS | `.app` + `.dmg`（`hdiutil`） | 必须 Mac | 你就在 Mac 上；ad-hoc 签名 + 清 quarantine 沿用现有 `sign-app.sh` 思路 |
+| Linux | **tar.gz**（首选）+ 可选 `.deb` | tar.gz 任意宿主；`.deb` 需 `dpkg-deb`（Linux） | 若坚持"一台 Mac 出全部格式"，Linux 就用 tar.gz；要 deb 就在 CI/VM 补一步 |
+
+**决策点**：若"安装包"三字允许 Linux 用 tar.gz，则一台 Mac 真能出三种可分发格式；若必须 `.deb`，则接受"Mac 出可执行 + Linux 环境补打包"的微小例外，或用社区 dotnet-deb 工具验证能否跨平台生成（实施阶段先做技术验证）。
+
+---
+
+## 6. 门禁改造与防漂移
+
+| 现有门禁 | 迁移方案 |
+|---|---|
+| `test.sh`（Core 断言集） | 翻译为 xUnit 项目；每条断言保持等价，数量对齐后再推进 |
+| `check-ui-wiring.sh`（6 项） | §4 的静态 + 动态两级检查；每项同样带**假代码自检**（故意注入坏接线确认能抓到） |
+| `check-docs.sh` | 保留版本号 / 断言数唯一性 / 旧句式黑名单三条逻辑，路径适配新仓库 |
+| `sync-config-example.sh --check` | 从 C# `ConfigStore.Default()` 生成 example 并比对，杜绝两份手写漂移 |
+| `check-docs.sh` 在 CI | CI 改矩阵：Core 测试任意 runner；macOS 包仅 `macos-*` runner |
+| **新增**：Parity 对照 | 从旧 Swift Core 导出 golden JSON（输入→输出），C# 用同批输入跑并逐条比对。**这是防漂移的核心机制**——两侧任一方改了规则，parity 立刻红。**但 §2.4 的脚本生成函数不进 Parity**：它们本就该跨平台产出不同文本，比对会永远红；改为按平台各自写 golden（macOS 沿用 zsh -n + 落盘文本断言，Windows 用 PowerShell 语法解析） |
+
+Parity 输入集应覆盖：连接串解析（含端口/密码/括号 IPv6）、路径拆分、解析回填四种触发字段、方向判定、rsync 参数拼装、日志退出码解析、启动判定、限速与安全文件名。**不含** shell 转义、env 导出行、终端脚本全文——那些归平台层 golden。
+
+---
+
+## 7. 分阶段实施（每阶段有验收标准）
+
+| 阶段 | 内容 | 验收标准 |
+|---|---|---|
+| **0. 前置验证** | ① Windows `wt.exe` / Linux 主流终端能否启动交互式 CLI 并回传退出码；② Windows 工具链实测：WSL rsync 与 cwRsync 各跑一次增量/断点续传/限速，验证 `--bwlimit`/`--partial-dir` 在 `/mnt/c` 与 `/cygdrive/c` 路径下生效 | 终端两条链路实测跑通；rsync 一条成熟路径完整复现核心能力；不通则调整终端模板或工具链策略，再决定是否继续 |
+| **1. Core 移植** | §2.1 纯函数 + §2.2 副作用接口化；**§2.4 脚本生成函数剥离到 `IScriptBuilder`，不进 Core、不进 Parity**；xUnit 断言翻译 | Core 测试全绿 + Parity 对照全绿（与 Swift 逐条一致）；Core 中不残留任何 `export`/`osascript`/`#!/bin/zsh` 字样（加 lint 硬查） |
+| **2. 平台层** | §3 接口 + §2.4 两套 ScriptBuilder 的三平台实现，`build-all.sh` 出五 RID 可执行 | 三平台可执行各自能启动；标记文件实证生效（各平台 builder 产出各自的创建行，判定逻辑共用） |
+| **3. UI 重写** | Avalonia View/ViewModel + DI 装配 | 接线检查全过；GUI 自测真人操作路径全过、0 FAIL |
+| **4. 打包** | §5 三平台安装包脚本 | 三份安装包在目标平台能装能卸能启动 |
+| **5. 门禁迁移** | §6 全部检查 + CI 矩阵 | 全套门禁绿，假代码自检确认每项真能抓坏 |
+| **6. 双轨切换** | 新旧 app 并行运行一段时间 | 新 app 在三平台完成真实任务无回退后，旧版转维护模式 |
+
+阶段 0 是**闸门**：不通就不要投入后面五个阶段。
+
+### 7.1 可回滚批次（按"影响半径"重排，每批独立可退）
+
+阶段表是技术依赖顺序；真正执行时按下列批次推进，每批结束都留一个可退回的稳定态。核心原则：**旧版永远不停机，新仓库永远不回写旧产物**。
+
+| 批次 | 包含 | 对稳定版的影响 | 失败回退 |
+|---|---|---|---|
+| **B0 验证批** | 阶段 0 的两条终端原型 + Windows 工具链原型（WSL/cwRsync 的 rsync 能力实测）+ §2.4 脚本方言审计 | 零（只写临时原型/文档） | 丢弃原型，计划重估；**闸门，不过不投** |
+| **B1 基线批** | 从 Swift Core 导出 golden JSON；规划文件纳入 Git | 零（只读旧代码） | 删除导出目录即可 |
+| **B2 逻辑批** | 阶段 1 Core 移植 + xUnit + Parity | 零（独立新仓库） | 删新仓库；旧版 490 断言继续守着 |
+| **B3 平台批** | 阶段 2 ScriptBuilder + 适配器 + 五 RID 可执行 | 零 | 同上；此时还没有 UI，不影响任何用户 |
+| **B4 界面批** | 阶段 3 UI + 阶段 5 门禁迁移 | 零（新 app 另名安装，不覆盖旧 app） | 停发新 app，旧 app 原地不动 |
+| **B5 分发批** | 阶段 4 三平台安装包 + CI 矩阵 | 仅 CI 多跑任务；Release 暂仍只发 macOS 旧包 | 关掉新 job；Release 配置回退 |
+| **B6 切换批** | 阶段 6 双轨验证 → 旧版转维护 | **这是唯一动用户的批次** | 保留旧版安装包下载入口至少两个版本周期 |
+
+**影响半径递增**：B0–B4 对现有用户完全不可见；B5 只增加 CI 负载；只有 B6 涉及用户迁移。把唯一不可逆的批次放到最后，是这份规划相对阶段表最重要的补充。
+
+**批次间的硬门禁**：每批必须上一批全绿才启动；B2 的 Parity 与 B4 的假代码自检是两道不可跳过的闸——前者防逻辑漂移，后者防"门禁自己瞎了"。
+
+---
+
+## 8. 风险与未决项
+
+| 风险 | 影响 | 应对 |
+|---|---|---|
+| Linux 终端碎片化 | 启动层无法覆盖所有终端 | 命令模板配置化，默认覆盖 gnome-terminal/konsole/xterm，其余用户自填 |
+| macOS `.dmg` 宿主依赖 | 换到非 Mac 开发机就出不了 Mac 安装包 | 当前目标机是 Mac，接受；CI 用 `macos-*` runner 兜底 |
+| Linux `.deb` 宿主依赖 | 一台 Mac 出不了 deb | 改用 tar.gz，或 CI 补 Linux 打包 job |
+| Windows MSIX 签名 | 未签名会弹 SmartScreen | 与现有 macOS ad-hoc 同策略：安装脚本 + 说明；正式发布再购证书 |
+| 双份代码漂移 | Core 规则两边改 | Parity 对照测试是硬门禁，不可跳过（脚本方言函数除外，见 §2.4） |
+| **shell 方言漏迁移**（本次新识别） | Windows 版生成 PowerShell 无法执行的脚本，且初版清单把它当"照搬" | §2.4 的 `IScriptBuilder` 边界 + Core lint 硬查 `export`/`osascript` 字样 + 各平台脚本 golden |
+| **Windows 无 rsync/ssh**（修订 3 新增） | 一比一复刻的核心互拷功能在 Windows 上直接跑不起来 | §3.2 `IToolchainAdapter`：ssh/scp 走内置 OpenSSH，rsync 走 WSL/cwRsync 探测链；能力不降级，探测不到就明确报错给安装指引；阶段 0 实测验证 |
+| **UI 复刻范围漂移**（修订 3 新增） | 各平台控件形态不同，逐控件比对会永远红，或有人误以为像素级一致 | §4.1 操作契约清单作为一比一验收物：对齐菜单项/字段/默认值/文案/流程/快捷键，与 GUI 自测用例一一对应 |
+| Avalonia `PublishTrimmed` 反射裁剪 | 可能 `MissingMethodException` | 默认不开裁剪；确需减小体积时配置裁剪器根程序集 |
+| 现有用户配置迁移 | `~/.config/ai-launcher/config.json` 路径/格式 | Windows/Linux 用各自配置目录；首次启动导入旧 JSON，字段兼容 |
+
+---
+
+## 9. 与 Deno Desktop 的取舍（供最终确认）
+
+若把"一台机器出三平台安装包"的权重提到最高，Deno Desktop 在安装包交叉生成上更强（`.msi`/`.deb`/`.rpm` 纯 Rust 工具，任意主机生成，仅 `.dmg` 需 Mac），且内置自动更新。代价是预览版 API 未稳定。
+
+**本清单选择 Avalonia 的理由**：成熟度、C# 与 Swift 心智模型接近（Core 移植成本低）、真交叉编译、无 Wine 陷阱。若你愿意接受预览版风险换取最短构建链，可在阶段 0 同时做一个 Deno Desktop 的最小原型对比，再定最终路线。
