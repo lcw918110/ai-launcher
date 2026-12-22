@@ -13,7 +13,9 @@ on:
 
 jobs:
   parity:
-    runs-on: macos-latest
+    # golden 导出依赖 swiftc，必须 macOS；用 Intel runner 规避 arm64 容量排队
+    runs-on: macos-14
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
