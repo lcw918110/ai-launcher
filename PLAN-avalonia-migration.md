@@ -3,6 +3,7 @@
 > 状态：**规划，未实施**。现有 Swift/AppKit 版（0.5.9）保持不动，本清单是并行推进的蓝图。
 > 目标：**现有功能一比一复刻 + 三平台兼容是唯一新增特性**；一套代码、一台 Mac 交叉编译产出 Windows / macOS / Linux 三平台可用程序与安装包。
 > 修订 3（2026-12-22）：落实两项范围决策——① UI 采"功能与操作流程一比一、控件形态随平台"（§4.1），不做像素级复刻；② 跨平台命令行工具走适配器（§3.2），Windows 内置 OpenSSH 管 ssh/scp、rsync 经 WSL/cwRsync，能力不降级。前两轮修订见 §0 与 §7.1。
+> 修订 4（2026-12-22）：落实开工前三项决策——① **在当前仓 `cross/` 子目录推进**，不另起仓库（§1）；② **Avalonia 锁 12.2.2 + net10.0**，升级走独立可回退批次（§1.1）；③ **WSL rsync 补测完成**，据实测定 cwRsync 为主、WSL 为备（§3.2、阶段 0 结果）。
 
 ---
 
@@ -24,10 +25,12 @@
 
 ---
 
-## 1. 工程结构（建议独立新仓库，不污染稳定版）
+## 1. 工程结构（当前仓 `cross/` 子目录，不另起仓库）
+
+决策（2026-12-22）：**在当前仓推进**，不新建 `ai-launcher-cross` 仓库。迁移产物全部落在本仓 `cross/` 子目录，稳定版 `src/`+`tests/`+`scripts/`+`gate/` 原地不动，批次可退、不影响 v0.5.9。分支仍用 `cross-v1`。
 
 ```
-ai-launcher-cross/                    # 新仓库；稳定版留在 ai-launcher 原地
+ai-launcher/cross/                    # 当前仓子目录；稳定版 ai-launcher/ 原地不动
 ├── AiLauncher.sln
 ├── src/
 │   ├── AiLauncher.Core/              # 纯逻辑，零平台依赖、零 Avalonia 依赖
@@ -68,6 +71,27 @@ ai-launcher-cross/                    # 新仓库；稳定版留在 ai-launcher 
 ```
 
 依赖方向严格单向：`App → Platform → Core`。Core 不引用 Platform、不引用 Avalonia，保证可独立测试与复用。
+
+### 1.1 版本锁定与后续升级策略（决策 2，2026-12-22 核实）
+
+**锁定**：Avalonia **12.2.2**（NuGet 当前 stable，2026-12-15）+ 目标框架 **net10.0**（与本仓 SDK 10.0.301 一致；NuGet 已确认 12.2.x 包含 net10.0 程序集）。锁定用三层机制，都不是"写死版本号"这么简单：
+
+| 层 | 文件 | 作用 |
+|---|---|---|
+| SDK | `global.json`（`rollForward: latestPatch`） | 钉住 10.0.x 补丁线，CI 与本机同线；跨 minor 需显式改 |
+| 框架包 | `Directory.Packages.props`（NuGet CPM 中央包管理） | Avalonia / Avalonia.Desktop / Avalonia.Themes.Fluent / Avalonia.Fonts.Inter 等**所有 Avalonia 包同一版本**，杜绝半套升级 |
+| 传递依赖 | `packages.lock.json` + `RestoreLockedMode=true`（CI） | 传递依赖哈希固定，供应链变更会直接让 restore 失败，不会静默换包 |
+
+**升级怎么走**：锁定 ≠ 冻结，而是"升级必须走门禁"。版本升级当作一个独立可回退批次处理，不夹带在功能批次里：
+
+1. **触发**：安全公告 / 需要的新控件能力 / SDK 跨 minor；不追 preview/nightly。
+2. **改动面**：只改 `global.json` + `Directory.Packages.props` + 重新生成 `packages.lock.json`——一次只动一个包家族。
+3. **门禁**（升级前后各跑一次，结果留证据）：① 全量 xUnit + Parity 逐条对齐；② UI 操作契约清单（§4.1）逐项；③ 三平台闸门 `gate/run-stage0.sh`；④ Avalonia 自带 API 兼容检查（`dotnet build -warnaserror`）。
+4. **回退**：三文件 git revert 即可；因为 Core/平台层/UI 依赖的是接口而非 Avalonia 具体 API（§3 适配器 + §2.4 ScriptBuilder），正常情况下升级不改业务代码。
+5. **节奏**：跟随 Avalonia stable 主线（当前 12.2.x），约每季度评估一次；跨大版本（如 12.x → 13.x）单独立批次，先在新分支跑全套门禁再合。
+6. **双轨期约束**（B6 前）：升级只发生在 `cross/`，稳定版 v0.5.9 永远不吃升级风险。
+
+> 为什么不无所畏惧地自动升：Avalonia 12.x 改过渲染/输入等底层（11.x 还有日语 IME 重复提交等实际缺陷记录），一次跨多版本会让"git bisect 找哪次坏了"失去意义。一次一版本 + 四道门禁，是把升级从"祈祷"变成"可诊断"。
 
 ---
 
@@ -209,9 +233,21 @@ public record ToolResolution(string Executable, IReadOnlyList<string> PrefixArgs
 |---|---|---|---|
 | macOS | 系统 `/usr/bin/ssh` | 系统 rsync（openrsync 阉割版，沿用 `parseRsyncFlavor` 探测降级） | `/usr/bin/tar` |
 | Linux | 系统 ssh | 系统 rsync（完整版） | 系统 tar |
-| Windows | 内置 OpenSSH（`C:\Windows\System32\OpenSSH\ssh.exe`），缺失时 `MissingHint` 指向"启用 OpenSSH 客户端可选功能" | **按优先级探测**：① WSL 内 rsync（`wsl rsync ...`，路径转 `/mnt/c/...`）② cwRsync（`rsync.exe`，路径转 `/cygdrive/c/...`）③ 都没有则 `MissingHint` 给安装指引 | WSL/系统自带 tar |
+| Windows | 内置 OpenSSH（`C:\Windows\System32\OpenSSH\ssh.exe`），缺失时 `MissingHint` 指向"启用 OpenSSH 客户端可选功能" | **按优先级探测**：① **cwRsync**（`rsync.exe`，路径转 `/cygdrive/c/...`，绿色 zip 解压即用）② WSL 内 rsync（`wsl rsync ...`，路径转 `/mnt/c/...`，需发行版）③ 都没有则 `MissingHint` 给安装指引。**选型依据见下方实测对比** | WSL/系统自带 tar |
 
 **能力红线**：一比一复刻要求增量、断点续传（`--partial --partial-dir`）、限速（`--bwlimit`）全部保留。因此 Windows 的 rsync **不降级**成 `sftp -a`/`robocopy`——后者无增量/限速/SSH 语义，续传还需 SHA256 对账，行为对不上就是复刻失败。探测不到合格 rsync 时**明确报错并给安装指引**，不静默退化。
+
+**WSL vs cwRsync 选型（修订 4，基于两端实测，不再凭推测）**：
+
+| 维度 | cwRsync 6.5.0 | WSL Ubuntu 24.04 rsync 3.2.7 |
+|---|---|---|
+| rsync 用例（限速/增量/续传） | PASS（首轮 1MB/2.2s、二轮 0 文件、续传 SHA256 一致） | PASS（首轮 1MB/2s、二轮 0 文件、续传 SHA256 一致） |
+| 前置条件 | 下载 5.9MB zip + SHA256 校验 + 解压，**无需管理员/重启** | 启用 2 项 Windows 功能 + 下载发行版（首次 ≥1 分钟），**可能需重启、企业策略可禁** |
+| 路径风格 | `/cygdrive/c/...`（需转换层，已实证） | `/mnt/c/...`（需转换层，已实证） |
+| 无人值守适配 | 优：纯文件操作，CI/用户机一致 | 中：发行版状态有副作用，首跑慢 |
+| 分发体积/升级 | 一个 zip，版本固定可复现 | 随系统发行版漂移 |
+
+**结论**：以 **cwRsync 为主路径**（零系统改造、可复现、无人值守友好），**WSL 为备路径**（用户已装发行版时可直接复用）。两者核心能力对等，优先级按"安装摩擦"排序，而非能力排序。探测逻辑：先找 cwRsync，找不到再查 WSL 可用发行版，再找不到就报错给指引——始终不静默降级。
 
 **对 Parity 的影响**：`CommandBuilder` 仍拼逻辑命令（平台中性、进 Parity）；"逻辑命令 → 真实可执行"的转换在适配器层（不进 Parity，各平台写各自 golden）。这与 §2.4 的 `IScriptBuilder` 边界正交——一个管"命令怎么拼"，一个管"命令由谁执行"。
 
@@ -275,7 +311,7 @@ done
 |---|---|
 | `test.sh`（Core 断言集） | 翻译为 xUnit 项目；每条断言保持等价，数量对齐后再推进 |
 | `check-ui-wiring.sh`（6 项） | §4 的静态 + 动态两级检查；每项同样带**假代码自检**（故意注入坏接线确认能抓到） |
-| `check-docs.sh` | 保留版本号 / 断言数唯一性 / 旧句式黑名单三条逻辑，路径适配新仓库 |
+| `check-docs.sh` | 保留版本号 / 断言数唯一性 / 旧句式黑名单三条逻辑，路径适配 `cross/` 子目录 |
 | `sync-config-example.sh --check` | 从 C# `ConfigStore.Default()` 生成 example 并比对，杜绝两份手写漂移 |
 | `check-docs.sh` 在 CI | CI 改矩阵：Core 测试任意 runner；macOS 包仅 `macos-*` runner |
 | **新增**：Parity 对照 | 从旧 Swift Core 导出 golden JSON（输入→输出），C# 用同批输入跑并逐条比对。**这是防漂移的核心机制**——两侧任一方改了规则，parity 立刻红。**但 §2.4 的脚本生成函数不进 Parity**：它们本就该跨平台产出不同文本，比对会永远红；改为按平台各自写 golden（macOS 沿用 zsh -n + 落盘文本断言，Windows 用 PowerShell 语法解析） |
@@ -309,24 +345,27 @@ Parity 输入集应覆盖：连接串解析（含端口/密码/括号 IPv6）、
 | **macOS** | **PASS** | `app --selftest` 端到端 PASS、0 FAIL；标记文件实证 PASS；保活 `exec "${SHELL}" -il` 语法与结构 PASS |
 | **Linux** | **PASS**（终端链路） | qemu VM 内 `script` 分配伪终端跑落盘脚本：`.started` 标记写入、**`[ -t 0 ]` = yes（真 TTY）**、CLI 日志落盘。冷启动（`gate/01-boot-vm.sh` + `02`）已复跑验证 |
 | **Windows** | **PASS**（真机 runner） | GitHub Actions `windows-latest`（Windows NT 10.0.26100）run `50967425445`（一键编排复跑）：`wt.exe` 找到且 1s 内写出标记、`TTY=yes`、CLI 日志落盘；内置 `ssh.exe` 在 `C:\Windows\System32\OpenSSH`；cwRsync 6.5.0 SHA256 校验一致；rsync 首轮 1MB 限速 2.2s、第二轮传输 0 文件（增量）、`--partial-dir` 预置半文件后续传 SHA256 一致 |
+| **Windows WSL（修订 4 补测）** | **PASS**（真机 runner） | run `50999998820`：探测（run `50999414651`）确认 WSL 3.0.5 + 内核 6.18 + 两项系统功能 Enabled 但**默认无发行版**；闸门无人值守 `wsl --install -d Ubuntu-24.04 --web-download`，rsync 3.2.7 实测限速 2s、增量 0 文件、`--partial-dir` 续传 SHA256 一致，与 cwRsync 同用例全过 |
+
+**一键复跑 WSL 闸门**：CI 上 `gh workflow run windows-wsl-gate.yml -R lcw918110/ai-launcher --ref cross-v1`（发行版与 rsync 安装、用例、证据上传全自动）；脚本在 `gate/wsl-rsync-gate.sh`，workflow 在 `.github/workflows/windows-wsl-gate.yml`。探测用 `windows-wsl-probe.yml`。
 
 Windows 侧的硬阻塞是靠**换执行场地**解除的：不再试图在本机下载需登录的 Windows VHDX，改为把闸门脚本放到 GitHub Actions 的真 Windows runner 上跑，全程无人值守、证据以 artifact 回传。
 
 **关键发现（影响设计）**：终端模拟器**不回传 CLI 的真实退出码**——实测 `script -c "exit 42"` 返回 0 而非 42，Windows 侧同样按"不验退出码"设计。这印证 ai-launcher 现有设计（靠 `<script>.started` 标记文件实证 + 超时兜底）是正确的，三平台必须沿用这套实证模型。§3 terminal 适配器的验收只验标记文件与日志落盘，不验退出码回传。
 
-**本轮修掉的自动化自身缺陷**（都是真跑才暴露的，静态检查抓不到）：① Windows PowerShell 5.1 把无 BOM 的 UTF-8 当 ANSI，中文字符串字面量解析失败 → 闸门脚本改纯 ASCII，5.1/7 通用；② `pipefail` 下 `find | head` 触发 SIGPIPE，VM 启动脚本静默退出 → 改 `find -print -quit`；③ `gh run list` 的 workflow 过滤参数是 `-w` 不是 `-W`；④ cloud-init 的 `runcmd` 只在实例首跑，复用已初始化镜像时 `/tmp/gate-ready` 会随重启消失 → 就绪判定改为"SSH 真的能连上"，冷启动复跑通过；⑤ `hdiutil makehybrid` 拒绝覆盖旧 seed.iso → 先删再建；⑥ `gh run download` 往已存在目录下载会把上次 artifact 当作本次证据 → 下载前清空目录。
+**本轮修掉的自动化自身缺陷**（都是真跑才暴露的，静态检查抓不到）：① Windows PowerShell 5.1 把无 BOM 的 UTF-8 当 ANSI，中文字符串字面量解析失败 → 闸门脚本改纯 ASCII，5.1/7 通用；② `pipefail` 下 `find | head` 触发 SIGPIPE，VM 启动脚本静默退出 → 改 `find -print -quit`；③ `gh run list` 的 workflow 过滤参数是 `-w` 不是 `-W`；④ cloud-init 的 `runcmd` 只在实例首跑，复用已初始化镜像时 `/tmp/gate-ready` 会随重启消失 → 就绪判定改为"SSH 真的能连上"，冷启动复跑通过；⑤ `hdiutil makehybrid` 拒绝覆盖旧 seed.iso → 先删再建；⑥ `gh run download` 往已存在目录下载会把上次 artifact 当作本次证据 → 下载前清空目录；⑦ WSL 闸门首跑 `$'\r': command not found`——Windows git checkout 把 `.sh` 转成 CRLF → 新增 `.gitattributes` 固定 `*.sh eol=lf`，并在 workflow 里加防御性 CRLF→LF 归一化；⑧ `$env:TEMP` 在 runner 上是 8.3 短名（`RUNNER~1`），WSL `/mnt/c` 路径不稳 → work 目录移到 workspace 下（`/mnt/d/...`）。
 
 **残留边界**：Linux 闸门用 `script` 分配伪终端等价"真终端窗口"，未验证 gnome-terminal/konsole 的 `--wait` 参数（VM 磁盘满导致 Xvfb 未装成，且 TCG 下 apt 极慢）；Windows 闸门验证的是 CI 镜像上的 Windows Terminal，用户机器上自定义终端配置仍需在 B6 双轨期确认。由于启动实证不依赖终端品牌、只依赖"脚本在真 TTY 里被执行"，这两项不影响阶段 0 结论；若产品要支持"指定终端模拟器"配置，需在 B6 前补测。
 
 ### 7.1 可回滚批次（按"影响半径"重排，每批独立可退）
 
-阶段表是技术依赖顺序；真正执行时按下列批次推进，每批结束都留一个可退回的稳定态。核心原则：**旧版永远不停机，新仓库永远不回写旧产物**。
+阶段表是技术依赖顺序；真正执行时按下列批次推进，每批结束都留一个可退回的稳定态。核心原则：**旧版永远不停机，`cross/` 子目录永远不回写旧产物**（修订 4：当前仓推进，不另起仓库）。
 
 | 批次 | 包含 | 对稳定版的影响 | 失败回退 |
 |---|---|---|---|
-| **B0 验证批** | 阶段 0 的两条终端原型 + Windows 工具链原型（WSL/cwRsync 的 rsync 能力实测）+ §2.4 脚本方言审计 | 零（只写临时原型/文档） | 丢弃原型，计划重估；**闸门，不过不投** |
+| **B0 验证批** | 阶段 0 的两条终端原型 + Windows 工具链原型（WSL/cwRsync 的 rsync 能力实测）+ §2.4 脚本方言审计 | 零（只写临时原型/文档） | 丢弃原型，计划重估；**闸门，不过不投**。✅ 已完成：三平台闸门全 PASS，WSL/cwRsync 双路径实测对比完成（修订 4） |
 | **B1 基线批** | 从 Swift Core 导出 golden JSON；规划文件纳入 Git | 零（只读旧代码） | 删除导出目录即可 |
-| **B2 逻辑批** | 阶段 1 Core 移植 + xUnit + Parity | 零（独立新仓库） | 删新仓库；旧版 490 断言继续守着 |
+| **B2 逻辑批** | 阶段 1 Core 移植 + xUnit + Parity | 零（`cross/` 子目录） | 删 `cross/` 子目录；旧版 490 断言继续守着 |
 | **B3 平台批** | 阶段 2 ScriptBuilder + 适配器 + 五 RID 可执行 | 零 | 同上；此时还没有 UI，不影响任何用户 |
 | **B4 界面批** | 阶段 3 UI + 阶段 5 门禁迁移 | 零（新 app 另名安装，不覆盖旧 app） | 停发新 app，旧 app 原地不动 |
 | **B5 分发批** | 阶段 4 三平台安装包 + CI 矩阵 | 仅 CI 多跑任务；Release 暂仍只发 macOS 旧包 | 关掉新 job；Release 配置回退 |
