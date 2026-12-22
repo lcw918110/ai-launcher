@@ -369,7 +369,7 @@ Windows 侧的硬阻塞是靠**换执行场地**解除的：不再试图在本�
 | **B3 平台批** | 阶段 2 ScriptBuilder + 适配器 + 五 RID 可执行 | 零 | 同上；此时还没有 UI，不影响任何用户 | ✅ 已完成：`cross/src/AiLauncher.Platform`（两套 ScriptBuilder + 三平台适配器，平台判断仅在 `Registration.cs`）；Posix 脚本逐字对齐 B1 方言 golden 且 `zsh -n` 通过、PowerShell 用 `$env:`/`-NoExit` 不回流 zsh；工具链 cwRsync 主/WSL 备、探测不到明确报错不降级；平台层 7 断言 + 全量 97 测试绿；五 RID（osx-arm64/osx-x64/linux-x64/win-x64/win-arm64）一台机器交叉构建成功；`scripts/check-b3.sh` 7 PASS/0 FAIL；假绿自检注入 `export` 到 PowerShell builder→门禁变红 |
 | **B4 界面批** | 阶段 3 UI + 阶段 5 门禁迁移 | 零（新 app 另名安装，不覆盖旧 app） | 停发新 app，旧 app 原地不动 | ✅ 已完成：`cross/src/AiLauncher.App`（Avalonia 12.2.2 + net10.0，`Directory.Packages.props` 锁版本、`global.json` 锁 SDK）；MainViewModel/MenuViewModel/CopyFormViewModel + MainWindow.axaml 按 §4.1 映射，操作契约 54 个编号全部有实现痕迹；按钮 Command 接线静态检查全过；`app --selftest` 真人等价操作 14 项 0 FAIL（A/F01 解析、H/T03 密码、K/T08 拦截、T07 非目录、P 按钮覆盖等）；`-warnaserror` 干净构建；App 三 RID（osx-arm64/linux-x64/win-x64）交叉发布成功；`scripts/check-b4.sh` 7 PASS/0 FAIL；假绿自检注入坏 Command→门禁变红 |
 | **B5 分发批** | 阶段 4 三平台安装包 + CI 矩阵 | 仅 CI 多跑任务；Release 暂仍只发 macOS 旧包 | 关掉新 job；Release 配置回退 | ✅ 已完成：`cross/scripts/package-mac.sh`（.app+ad-hoc签名+.dmg）、`package-linux.sh`（tar.gz+安装/卸载脚本）、`package-win.ps1`（MSIX/makeappx，纯 MS 工具链无 Wine）、`package-all.sh` 一键；本机真打包 Mac dmg + Linux tar.gz 成功且 tar 可解包；Windows MSIX 在 windows-latest CI 生成；`scripts/check-b5.sh` 9 PASS/0 FAIL；`cross/docs/打包与安装.md` 三平台装/卸/启说明齐备 |
-| **B6 切换批** | 阶段 6 双轨验证 → 旧版转维护 | **这是唯一动用户的批次** | 保留旧版安装包下载入口至少两个版本周期 |
+| **B6 切换批** | 阶段 6 双轨验证 → 旧版转维护 | **这是唯一动用户的批次** | 保留旧版安装包下载入口至少两个版本周期 | 🟡 准备态（未执行）：`cross/docs/双轨切换预案.md` 固化 5 步切换 + 回退路径 + 前置条件；切换需人确认"新 app 三平台真实任务无回退"后才执行，本次不动 main / tag / Release |
 
 **影响半径递增**：B0–B4 对现有用户完全不可见；B5 只增加 CI 负载；只有 B6 涉及用户迁移。把唯一不可逆的批次放到最后，是这份规划相对阶段表最重要的补充。
 
