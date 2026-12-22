@@ -1,0 +1,39 @@
+name: Windows stage-0 gate
+
+# 无人值守验证 Avalonia 迁移阶段 0 的 Windows 侧闸门。
+# 只在规划分支/闸门脚本变更时触发，不影响 stable v0.5.9 的发布链路。
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - cross-v1
+    paths:
+      - '.github/workflows/windows-stage0-gate.yml'
+      - 'gate/windows-stage0-gate.ps1'
+
+jobs:
+  windows-gate:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 运行 Windows 闸门（wt.exe / OpenSSH / cwRsync）
+        shell: powershell
+        run: .\gate\windows-stage0-gate.ps1
+
+      - name: 写入 Job 摘要
+        if: always()
+        shell: powershell
+        run: |
+          if (Test-Path gate-result.txt) {
+            Get-Content gate-result.txt | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          }
+
+      - name: 上传闸门证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-stage0-gate-result
+          path: gate-result.txt
+          if-no-files-found: warn

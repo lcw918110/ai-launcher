@@ -1,0 +1,17 @@
+#cloud-config
+# 最小 cloud-init：云镜像已自带 sshd / rsync / util-linux(script)，
+# 不再 apt install，避免 TCG 下磁盘满导致 cloud-init status: error。
+hostname: gate-vm
+manage_etc_hosts: true
+
+ssh_authorized_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPvT7iTElPHZavacvNx1L7I+/1S4sHeRda+Q19djMzil ai-launcher-gate
+
+runcmd:
+  - [systemctl, enable, --now, ssh]
+  - sed -i 's/^#\?PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
+  - systemctl restart ssh
+  - echo "GATE_READY $(date +%s)" > /tmp/gate-ready
+  - echo "cloud-init finished" >> /tmp/gate-ready
+
+final_message: "CLOUD_INIT_DONE after $UPTIME seconds"
