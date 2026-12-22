@@ -1,0 +1,30 @@
+name: B2 Core Parity Gate
+
+# 只在 cross-v1 跑：稳定版 main 不含 cross/ 产物，避免污染发布链。
+on:
+  push:
+    branches: [cross-v1]
+    paths:
+      - 'cross/**'
+      - 'scripts/export-golden.swift'
+      - 'scripts/check-b2.sh'
+      - '.github/workflows/b2-parity.yml'
+  workflow_dispatch:
+
+jobs:
+  parity:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Golden 可复现性（重新导出须逐字节一致）
+        run: |
+          cp cross/golden/core.json /tmp/golden-committed.json
+          ./scripts/export-golden.sh
+          diff -u /tmp/golden-committed.json cross/golden/core.json
+      - name: B1 基线门禁
+        run: zsh scripts/check-b1.sh
+      - name: B2 Core Parity 门禁
+        run: zsh scripts/check-b2.sh

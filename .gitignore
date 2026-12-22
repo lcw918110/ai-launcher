@@ -9,3 +9,6 @@ config.json
 .workbuddy/
 .wanxiangshu/
 /dist/
+# .NET 交叉迁移产物（cross/ 子目录）
+cross/**/bin/
+cross/**/obj/

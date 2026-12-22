@@ -115,7 +115,7 @@ add("rsync_args.02", "buildCopyCommand", "rsync_args",
     buildCopyCommand(cfg: CopyConfig(defaultFlags: []), params: params2, rsyncAvailable: true))
 let params3 = CopyParams(source: "u1@h1:/a", target: "u2@h2:/b", preserveAttrs: true, resume: true, bwlimitKbps: 1024)
 add("rsync_args.03", "buildRelayResumeCommand", "rsync_args",
-    ["source": params3.source, "target": params3.target, "resume": true, "bwlimitKbps": 1024, "root": "/tmp/stage"],
+    ["source": params3.source, "target": params3.target, "preserve": true, "resume": true, "bwlimitKbps": 1024, "root": "/tmp/stage"],
     buildRelayResumeCommand(params: params3, root: "/tmp/stage"))
 add("rsync_args.04", "buildRelayCopyCommand", "rsync_args",
     ["source": params3.source, "target": params3.target],

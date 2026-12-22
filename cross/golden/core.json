@@ -347,6 +347,7 @@
       "id" : "rsync_args.03",
       "input" : {
         "bwlimitKbps" : 1024,
+        "preserve" : true,
         "resume" : true,
         "root" : "\/tmp\/stage",
         "source" : "u1@h1:\/a",
