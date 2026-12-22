@@ -70,12 +70,23 @@ jobs:
               return $p
           }
 
-          $work = Join-Path $env:TEMP "ai-launcher-wsl-stage0"
+          $work = Join-Path $env:GITHUB_WORKSPACE ".wsl-gate-work"
           New-Item -ItemType Directory -Force -Path $work | Out-Null
           $workWsl = To-WslPath $work
-          $scriptWsl = To-WslPath (Join-Path $env:GITHUB_WORKSPACE "gate/wsl-rsync-gate.sh")
+          $scriptWin = Join-Path $env:GITHUB_WORKSPACE "gate/wsl-rsync-gate.sh"
+          $scriptWsl = To-WslPath $scriptWin
           P "work (wsl): $workWsl"
           P "script (wsl): $scriptWsl"
+
+          # Defensive CRLF -> LF: git autocrlf on Windows can convert even with
+          # .gitattributes if the file was staged before the attribute existed.
+          $raw = [System.IO.File]::ReadAllBytes($scriptWin)
+          $text = [System.Text.Encoding]::UTF8.GetString($raw)
+          if ($text.Contains("`r`n")) {
+              $text = $text.Replace("`r`n", "`n")
+              [System.IO.File]::WriteAllBytes($scriptWin, [System.Text.Encoding]::UTF8.GetBytes($text))
+              P "normalized CRLF -> LF in gate script"
+          }
 
           & wsl.exe -d Ubuntu-24.04 -- bash $scriptWsl $workWsl 2>&1 | Out-String | Write-Host
           $gateExit = $LASTEXITCODE

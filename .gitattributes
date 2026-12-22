@@ -1,0 +1,4 @@
+# Shell gates run inside WSL/Linux: LF is mandatory (CRLF -> $'\r' errors).
+*.sh text eol=lf
+# PowerShell 5.1 on Windows is happiest with CRLF.
+*.ps1 text eol=crlf
