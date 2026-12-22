@@ -2,7 +2,9 @@
 /build/
 /AI终端启动器
 /AI启动器菜单栏
-*.app
+*.app/
+# 注意：不忽略 cross/src/AiLauncher.App（C# 工程目录，名字以 .App 结尾但不是 macOS bundle）
+!cross/src/AiLauncher.App/
 config.json
 .cursor/
 .workbuddy-ai/

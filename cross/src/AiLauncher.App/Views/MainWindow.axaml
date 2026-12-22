@@ -1,0 +1,77 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:AiLauncher.App.ViewModels"
+        x:Class="AiLauncher.App.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="AI 启动器" Width="720" Height="560">
+  <DockPanel>
+    <!-- M01–M08 / K01–K03：菜单（macOS 原生菜单栏、Win/Linux 窗口菜单，控件形态随平台） -->
+    <Menu DockPanel.Dock="Top">
+      <MenuItem Header="文件">
+        <MenuItem Header="退出 AI 启动器" Command="{Binding QuitCommand}" InputGesture="Ctrl+Q" /> <!-- M01/K01 -->
+      </MenuItem>
+      <MenuItem Header="编辑">
+        <MenuItem Header="拷贝" InputGesture="Ctrl+C" /> <!-- M02/K02 -->
+        <MenuItem Header="粘贴" InputGesture="Ctrl+V" /> <!-- M03/K02 -->
+        <MenuItem Header="全选" InputGesture="Ctrl+A" /> <!-- M04/K02 -->
+      </MenuItem>
+      <MenuItem Header="工具">
+        <MenuItem Header="打开日志目录" Command="{Binding OpenLogDirCommand}" />        <!-- M05 -->
+        <MenuItem Header="打开中转暂存目录" Command="{Binding OpenStagingDirCommand}" /> <!-- M06 -->
+        <MenuItem Header="清除中转暂存…" Command="{Binding ClearStagingCommand}" />      <!-- M07 -->
+        <MenuItem Header="打开配置文件" Command="{Binding OpenConfigCommand}" />        <!-- M08 -->
+        <Separator />
+        <MenuItem Header="↻ 刷新（重读配置）" Command="{Binding RefreshCommand}" /> <!-- F07 -->
+      </MenuItem>
+    </Menu>
+
+    <StackPanel Margin="16" Spacing="12">
+      <TextBlock Text="工具" FontWeight="Bold" />
+      <!-- F06：配置随 item 走；按钮 Command 接线到 ViewModel -->
+      <ItemsControl ItemsSource="{Binding Tools}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate DataType="vm:ToolLaunchItem">
+            <Button Content="{Binding Name}" Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).LaunchToolCommand}"
+                    CommandParameter="{Binding}" Margin="0,2" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <TextBlock Text="互拷" FontWeight="Bold" Margin="0,8,0,0" />
+      <!-- C01/C02/C03 源 -->
+      <DockPanel>
+        <Button Content="选择…" Command="{Binding PickSourceCommand}" DockPanel.Dock="Right" />
+        <Button Content="浏览远端" Command="{Binding BrowseSourceCommand}" DockPanel.Dock="Right" />
+        <TextBox PlaceholderText="本地路径 或 user@host:路径" Text="{Binding Source}" />
+      </DockPanel>
+      <!-- C04/C05/C06 目标 -->
+      <DockPanel>
+        <Button Content="选择…" Command="{Binding PickTargetCommand}" DockPanel.Dock="Right" />
+        <Button Content="浏览远端" Command="{Binding BrowseTargetCommand}" DockPanel.Dock="Right" />
+        <TextBox PlaceholderText="本地路径 或 user@host:路径" Text="{Binding Target}" />
+      </DockPanel>
+      <!-- C07/C08 连接串 -->
+      <DockPanel>
+        <Button Content="解析" Command="{Binding ParseCommand}" DockPanel.Dock="Right" />
+        <TextBox PlaceholderText="粘贴后点「解析」：user@host / ssh://… / host:port" Text="{Binding Connection}" />
+      </DockPanel>
+      <!-- C09–C11 凭据区 -->
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <TextBox PlaceholderText="用户名" Text="{Binding User}" Width="160" /> <!-- C10 -->
+        <TextBox PlaceholderText="主机名" Text="{Binding Host}" Width="200" />
+        <TextBox PlaceholderText="端口" Text="{Binding Port}" Width="80" />
+      </StackPanel>
+      <!-- C12–C15 高级选项（D04 默认收起但值仍生效） -->
+      <Button Content="{Binding AdvancedTitle}" Command="{Binding ToggleAdvancedCommand}"
+              ToolTip.Tip="{Binding AdvancedSummary}" />
+      <StackPanel IsVisible="{Binding AdvancedVisible}" Spacing="8" Margin="16,0,0,0">
+        <CheckBox Content="保留属性" IsChecked="{Binding Preserve}" />
+        <CheckBox Content="断点续传" IsChecked="{Binding Resume}" />
+        <TextBox PlaceholderText="不限" Text="{Binding Bwlimit}" />
+      </StackPanel>
+      <!-- C16 开始拷贝 / C17 状态栏 -->
+      <Button Content="开始拷贝" Command="{Binding StartCopyCommand}" />
+      <TextBlock Text="{Binding Status}" /> <!-- C17/D06 -->
+    </StackPanel>
+  </DockPanel>
+</Window>
