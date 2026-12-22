@@ -42,13 +42,13 @@
       <DockPanel>
         <Button Content="选择…" Command="{Binding PickSourceCommand}" DockPanel.Dock="Right" />
         <Button Content="浏览远端" Command="{Binding BrowseSourceCommand}" DockPanel.Dock="Right" />
-        <TextBox PlaceholderText="本地路径 或 user@host:路径" Text="{Binding Source}" />
+        <TextBox PlaceholderText="本地路径 或 user@host:路径" Text="{Binding Source}" GotFocus="OnSourceGotFocus" />
       </DockPanel>
       <!-- C04/C05/C06 目标 -->
       <DockPanel>
         <Button Content="选择…" Command="{Binding PickTargetCommand}" DockPanel.Dock="Right" />
         <Button Content="浏览远端" Command="{Binding BrowseTargetCommand}" DockPanel.Dock="Right" />
-        <TextBox PlaceholderText="本地路径 或 user@host:路径" Text="{Binding Target}" />
+        <TextBox PlaceholderText="本地路径 或 user@host:路径" Text="{Binding Target}" GotFocus="OnTargetGotFocus" />
       </DockPanel>
       <!-- C07/C08 连接串 -->
       <DockPanel>
@@ -61,6 +61,18 @@
         <TextBox PlaceholderText="主机名" Text="{Binding Host}" Width="200" />
         <TextBox PlaceholderText="端口" Text="{Binding Port}" Width="80" />
       </StackPanel>
+      <!-- F04/T05/T06：远端目录列表（浏览远端后逐项显示：目录 / 结尾点进下一层，文件点选为路径） -->
+      <Button Content="选为远端路径" Command="{Binding UseRemoteDirCommand}" />
+      <ItemsControl ItemsSource="{Binding Suggestions}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Button Content="{Binding}"
+                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).SelectSuggestionCommand}"
+                    CommandParameter="{Binding}" Margin="0,1" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
       <!-- C12–C15 高级选项（D04 默认收起但值仍生效） -->
       <Button Content="{Binding AdvancedTitle}" Command="{Binding ToggleAdvancedCommand}"
               ToolTip.Tip="{Binding AdvancedSummary}" />
@@ -71,7 +83,7 @@
       </StackPanel>
       <!-- C16 开始拷贝 / C17 状态栏 -->
       <Button Content="开始拷贝" Command="{Binding StartCopyCommand}" />
-      <TextBlock Text="{Binding Status}" /> <!-- C17/D06 -->
+      <TextBlock Text="{Binding Status}" TextWrapping="Wrap" /> <!-- C17/D06 -->
     </StackPanel>
   </DockPanel>
 </Window>

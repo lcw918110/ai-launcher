@@ -26,3 +26,15 @@ public static class Formatting
         return (h & 0xFFFFFFFUL).ToString("x", CultureInfo.InvariantCulture);
     }
 }
+
+// 传输日志命名：照搬 Swift copyLogPath（按「源 + 目标」哈希，同一任务续传复用同一文件）
+public static class CopyLogs
+{
+    public static string CopyLogPath(CopyParams p, string root)
+    {
+        var raw = PathSyntax.SplitDirAndName(PathSyntax.SplitRemoteSpec(p.Source)?.Path ?? p.Source).Name;
+        var safe = PathSyntax.SafeFileComponent(raw);
+        var name = safe.Length == 0 ? "copy" : safe;
+        return root + "/" + name + "-" + Formatting.ShortHash(p.Source + "|" + p.Target) + ".log";
+    }
+}

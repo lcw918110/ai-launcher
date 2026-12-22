@@ -13,12 +13,15 @@ public sealed class MainViewModel : ViewModelBase
     private readonly ITerminalLauncher terminal;
     private readonly IScriptBuilder scripts;
 
-    public MainViewModel(PlatformServices svc)
+    public MainViewModel(PlatformServices svc, IDialogService dialogs = null, INotifier notifier = null,
+        string memoryPath = "", string logDir = "", int launchWaitMs = 3000)
     {
         terminal = svc.Terminal; scripts = svc.Scripts;
-        Menu = new MenuViewModel(svc.Platform, new TestNotifier(), new TestDialogService());
+        dialogs ??= new TestDialogService();
+        notifier ??= new TestNotifier();
+        Menu = new MenuViewModel(svc.Platform, notifier, dialogs);
         Copy = new CopyFormViewModel(svc.Terminal, svc.Scripts, svc.Toolchain,
-            new TestDialogService(), new TestNotifier(), svc.Files, svc.Runner);
+            dialogs, notifier, svc.Files, svc.Runner, svc.Platform, memoryPath, logDir, launchWaitMs);
         LaunchToolCommand = new RelayCommand(p =>
         {
             if (p is Control tag && tag.Tag is ToolLaunchItem item)
@@ -60,6 +63,8 @@ public sealed class MainViewModel : ViewModelBase
     public ICommand ParseCommand => Copy.ParseCommand;
     public ICommand ToggleAdvancedCommand => Copy.ToggleAdvancedCommand;
     public ICommand StartCopyCommand => Copy.StartCopyCommand;
+    public ICommand SelectSuggestionCommand => Copy.SelectSuggestionCommand;
+    public ICommand UseRemoteDirCommand => Copy.UseRemoteDirCommand;
 
     // 自测入口：真人等价操作只走 ICommand.Execute（禁止直接设被测状态）
     public void NoteFocus(bool isSource) => Copy.NoteFocus(isSource);

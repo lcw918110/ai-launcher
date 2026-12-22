@@ -53,7 +53,7 @@ public interface IConfigStore
 
 public interface ILogger { void Log(string message); }
 public interface IClipboard { void SetText(string s); string GetText(); }
-public interface IDialogService { string PickDirectory(string message); void Reveal(string path); }
+public interface IDialogService { Task<string> PickDirectoryAsync(string message); void Reveal(string path); }
 public interface INotifier { void Alert(string title, string body, params string[] buttons); void Toast(string body); }
 public interface ITimerService { IDisposable After(TimeSpan delay, Action callback); }
 

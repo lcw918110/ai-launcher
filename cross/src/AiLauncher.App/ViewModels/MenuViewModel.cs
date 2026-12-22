@@ -77,7 +77,13 @@ public sealed class MenuViewModel : ViewModelBase
         var line = scripts.BuildLaunchLine(platform.ConfigDirectory, t.Cmd, t.Args, t.Env);
         var report = terminal.Launch(platform.ConfigDirectory, line,
             new LaunchOptions(false, "", $"启动 {t.Name}", "", t.Env, t.Args));
-        Status = report.OpenSubmitted ? $"已启动 {t.Name}" : report.OpenFailedNotice;
+        if (!report.OpenSubmitted) { Status = report.OpenFailedNotice; return; }
+        // 启动实证：open 成功 ≠ 终端真的执行了脚本，等 .started 标记（超时给 Sandbox 指引）
+        var waited = 0;
+        while (waited <= 3000 && !File.Exists(report.MarkerPath)) { Thread.Sleep(50); waited += 50; }
+        Status = File.Exists(report.MarkerPath)
+            ? $"已启动 {t.Name}（已实证）"
+            : LaunchVerdict.LaunchNotStartedNotice(report.ScriptPath);
     }
 }
 
