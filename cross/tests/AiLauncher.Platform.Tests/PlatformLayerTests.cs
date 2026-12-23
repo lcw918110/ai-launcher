@@ -143,6 +143,47 @@ public class PlatformLayerTests
         Assert.Contains(services.Terminal.Describe(), new[] { "POSIX .command + open", "Windows Terminal wt.exe -w -1 --startingDirectory + powershell -NoExit" });
     }
 
+    [Fact]
+    public void MacLocalCopyWithAdvancedOptions()
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+        var root = Directory.CreateTempSubdirectory("launcher-copy-").FullName;
+        var source = Path.Combine(root, "source folder");
+        Directory.CreateDirectory(Path.Combine(source, "sub"));
+        File.WriteAllText(Path.Combine(source, "sub", "sample.txt"), "sample");
+        var runner = new ProcessRunner();
+        foreach (var enabled in new[] { true, false })
+        {
+            var dest = Path.Combine(root, enabled ? "with flags" : "without flags");
+            var p = new CopyParams(source + "/", dest, enabled, enabled, 1536);
+            var cmd = CommandBuilder.BuildCopyCommand(new CopyConfig(), p, true, "", false, false);
+            var result = runner.Run("/bin/zsh", new[]{"-c", "PATH=/usr/bin:/bin; " + cmd});
+            Assert.True(result.ExitCode == 0, result.StandardError);
+            Assert.Equal("sample", File.ReadAllText(Path.Combine(dest, "sub", "sample.txt")));
+        }
+    }
+
+    private sealed class RejectOpen : IProcessRunner
+    {
+        public ProcessResult Run(string file, IReadOnlyList<string> args, int timeoutMs = 10000) => new(1, "", "rejected");
+    }
+
+    [Fact]
+    public void TerminalRejectsNonZeroOpenAndWritesRunnableScript()
+    {
+        var options = new LaunchOptions(false, "", "", "", new Dictionary<string,string>(), Array.Empty<string>(), Array.Empty<string>());
+        var runner = new RejectOpen();
+        var mac = new PosixTerminalLauncher(runner, new PosixScriptBuilder()).Launch("/", "true", options);
+        var win = new WindowsTerminalLauncher(runner, new PowerShellScriptBuilder()).Launch("C:\\", "echo test", options);
+        Assert.False(mac.OpenSubmitted);
+        Assert.False(win.OpenSubmitted);
+        if (OperatingSystem.IsWindows()) return;
+        Assert.True(File.GetUnixFileMode(mac.ScriptPath).HasFlag(UnixFileMode.UserExecute));
+        Assert.DoesNotContain("\n; exit;", File.ReadAllText(mac.ScriptPath));
+        Assert.Equal(0, new ProcessRunner().Run(mac.ScriptPath, Array.Empty<string>()).ExitCode);
+        Assert.True(File.Exists(mac.MarkerPath));
+    }
+
     private sealed class FakeRunner : IProcessRunner
     {
         public ProcessResult Run(string file, IReadOnlyList<string> args, int timeoutMs = 10000) =>

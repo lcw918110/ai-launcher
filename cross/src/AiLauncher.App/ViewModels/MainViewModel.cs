@@ -42,6 +42,7 @@ public sealed class MainViewModel : ViewModelBase
             if (e.PropertyName == nameof(MenuViewModel.Status)) OnPropertyChanged(nameof(ToolsStatus));
             if (e.PropertyName == nameof(MenuViewModel.SelectedOtherTool)) OnPropertyChanged(nameof(SelectedOtherTool));
         };
+        CancelRemoteCommand = new RelayCommand(_ => { Copy.CloseBrowser(); Copy.Status = "已取消远端浏览"; });
         LaunchToolCommand = new RelayCommand(p =>
         {
             if (p is ToolLaunchItem item)
@@ -97,6 +98,7 @@ public sealed class MainViewModel : ViewModelBase
     public ICommand SelectSuggestionCommand => Copy.SelectSuggestionCommand;
     public ICommand UseRemoteDirCommand => Copy.UseRemoteDirCommand;
     public ICommand RemoteUpCommand => Copy.RemoteUpCommand;
+    public ICommand CancelRemoteCommand { get; }
     public ICommand PickHostSuggestionCommand => Copy.PickHostSuggestionCommand;
 
     // 自测/视图入口：真人等价操作只走 ICommand.Execute（禁止直接设被测状态）

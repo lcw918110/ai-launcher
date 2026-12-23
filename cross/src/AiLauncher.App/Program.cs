@@ -7,16 +7,30 @@ namespace AiLauncher.App;
 
 public static class Program
 {
-    // [STAThread] 仅 Windows 需要；Linux/macOS 忽略，保持单入口
+    [STAThread]
     public static int Main(string[] args)
     {
-        if (args.Contains("--selftest")) return SelfTest.Run();
+        if (args.Contains("--selftest") && args.Contains("--instance-probe"))
+            return InstanceGuard.Probe(args);
+        if (args.Contains("--selftest") || args.Contains("--ui-selftest"))
+        {
+            var temp = Directory.CreateTempSubdirectory("launcher-check-");
+            DebugLog.TestDirectory = temp.FullName;
+            try
+            {
+                return args.Contains("--selftest") ? SelfTest.Run() : BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+            }
+            finally { temp.Delete(true); }
+        }
         if (args.Contains("--smoke"))
         {
             // 原生库加载自检：签名/权限问题只会在真正 dlopen 时暴露（--selftest 不碰渲染库）
             try { using var bmp = new SkiaSharp.SKBitmap(1, 1); return 0; }
             catch (Exception e) { Console.Error.WriteLine(e); return 1; }
         }
+        if (OperatingSystem.IsMacOS() && Directory.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Applications", ".ai-launcher-install.lock"))) return 3;
+        using var guard = InstanceGuard.Acquire("ai-launcher.cross." + Environment.UserName);
+        if (guard is null) return 0;
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
@@ -24,7 +38,7 @@ public static class Program
         AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace();
 }
 
-// GUI 自测：真人等价操作（只走 ICommand.Execute + 焦点记录 + 文本变化），禁止直接设被测状态变量。
+// 模型级回归。真实控件事件由 WindowChecks 独立验证。
 internal static class SelfTest
 {
     internal static int Run()
@@ -32,7 +46,7 @@ internal static class SelfTest
         var fail = 0;
         void Check(string name, bool ok) { Console.WriteLine($"{(ok ? "PASS" : "FAIL")} | {name}"); if (!ok) fail++; }
 
-        var tmpRoot = Path.Combine(Path.GetTempPath(), "ai-launcher-selftest-" + Guid.NewGuid().ToString("N"));
+        var tmpRoot = DebugLog.TestDirectory;
         Directory.CreateDirectory(tmpRoot);
         var cfgPath = Path.Combine(tmpRoot, "config.json");
         File.WriteAllText(cfgPath, """
@@ -52,7 +66,10 @@ internal static class SelfTest
         Directory.CreateDirectory(homeDir);
         var mem = Path.Combine(tmpRoot, "last-copy.json");
 
-        var svc = PlatformServices.Build();
+        var fakeRunner = new FakeRunner();
+        var disk = new DiskFileSystem();
+        var svc = new PlatformServices(new PosixPlatformServices(logDir, relayDir), new RecordingTerminal(),
+            new PosixScriptBuilder(), new PosixToolchainAdapter(fakeRunner), fakeRunner, disk, new JsonConfigStore(disk, tmpRoot));
         var baseClip = new TestClipboard();
         var baseDlg = new TestDialogService();
         var vm = new MainViewModel(svc, baseDlg, new TestNotifier(), mem, logDir, 200, relayDir,
@@ -255,6 +272,20 @@ internal static class SelfTest
         cvRestore.LoadLastCopy(mem2);
         Check("S2 last-copy 回填", cvRestore.Source == "/tmp/a" && cvRestore.Target == "/tmp/b" && cvRestore.Status.Contains("已回填上次任务"));
 
+        cvRestore.Source = "/tmp/new";
+        cvRestore.LoadLastCopy(mem2);
+        Check("S2 恢复不覆盖已有编辑", cvRestore.Source == "/tmp/new");
+        var fast = NewCopy(new RecordingTerminal { FinishImmediately = true, WriteMarker = true }, new FakeRunner());
+        fast.Source = "/tmp/small"; fast.Target = "/tmp/out";
+        fast.StartCopyCommand.Execute(null);
+        Check("S2 快速任务启动返回前已结束也能回收", WaitUntil(() => fast.Status.Contains("拷贝完成"), 500));
+        var rejected = new RecordingTerminal { Reject = true };
+        var rejectedDlg = new TestDialogService(); var rejectedClip = new TestClipboard();
+        var blocked = NewCopy(rejected, new FakeRunner(), rejectedDlg, rejectedClip);
+        blocked.Source = "/tmp/blocked"; blocked.Target = "/tmp/out";
+        blocked.StartCopyCommand.Execute(null);
+        Check("S2 终端拒绝立即提示和复制路径", rejectedDlg.Alerts.Count == 1 && rejectedClip.Text == rejected.ScriptPath);
+
         // S3：无 rsync → 降级 scp 且状态栏明说
         var t3 = new RecordingTerminal { WriteMarker = true };
         var r3 = new FakeRunner { RsyncAvailable = false };
@@ -310,6 +341,10 @@ internal static class SelfTest
         Check("S5 列出状态文案", cv5.Status.Contains("已列出 /data：共 2 项"));
         cv5.SelectRemoteEntry("fileB");
         Check("S5 点文件选为路径", cv5.Source == "u@h.lan:/data/fileB" && cv5.Status.Contains("已选择远端路径 /data/fileB"));
+        Check("S5 选文件后退出浏览", !cv5.RemoteVisible && cv5.Suggestions.Count == 0);
+        cv5.Source = "u@h.lan:/data";
+        cv5.BrowseSourceCommand.Execute(null);
+        Check("S5 重新进入浏览", WaitUntil(() => cv5.Suggestions.Count == 2, 2000));
         cv5.SelectRemoteEntry("dirA/");
         Check("S5 点目录进入下一层", WaitUntil(() => cv5.Status.Contains("已列出 /data/dirA"), 2000));
         cv5.RemoteUpCommand.Execute(null);
@@ -319,6 +354,7 @@ internal static class SelfTest
         cv5.UseRemoteDirCommand.Execute(null);
         Check("S5 选当前远端目录为路径", cv5.Source == "u@h.lan:/data/dirA" && cv5.Status.Contains("已选择远端路径 /data/dirA"));
 
+        Check("S5 选目录后退出浏览", !cv5.RemoteVisible && cv5.Suggestions.Count == 0);
         // S5c：远端浏览失败 → 状态栏 + 失败弹窗（排查建议）
         var r5c = new FakeRunner { LsFails = true };
         var dlg5c = new TestDialogService();
@@ -422,11 +458,19 @@ internal sealed class RecordingTerminal : ITerminalLauncher
     public string ScriptPath;
     public LaunchOptions LastOpt;
     public bool WriteMarker;
+    public bool FinishImmediately;
+    public bool Reject;
     public LaunchReport Launch(string workingDir, string cmdLine, LaunchOptions opt)
     {
         LastCmd = cmdLine; WorkingDir = workingDir; LastOpt = opt;
-        var script = Path.Combine(Path.GetTempPath(), $"fake-{Guid.NewGuid():N}.command");
+        var script = Path.Combine(DebugLog.TestDirectory, $"fake-{Guid.NewGuid():N}.command");
         ScriptPath = script;
+        if (Reject) return LaunchReport.OpenFailed(script);
+        if (FinishImmediately)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(opt.LogPath));
+            File.AppendAllText(opt.LogPath, "[test] 开始 task\n[test] 结束，退出码 0\n");
+        }
         var report = LaunchReport.Submitted(script);
         if (WriteMarker) File.WriteAllText(report.MarkerPath, "");
         return report;

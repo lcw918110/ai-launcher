@@ -2,7 +2,8 @@
 # Requires Windows SDK makeappx.exe (present on windows-latest GitHub runners).
 # No Wine, no NSIS: MSIX is produced by pure Microsoft tooling.
 param(
-    [string]$Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+    [string]$Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path,
+    [version]$PackageVersion = '0.6.1.0'
 )
 
 $ErrorActionPreference = "Stop"
@@ -48,6 +49,8 @@ $manifest = @'
   </Capabilities>
 </Package>
 '@
+if ($PackageVersion.Revision -lt 0 -or $PackageVersion -le [version]'0.6.0.0') { throw 'Supply a newer four-part MSIX version.' }
+$manifest = $manifest.Replace('Version="0.6.0.0"', ('Version="' + $PackageVersion.ToString() + '"'))
 Set-Content -Path (Join-Path $stage "AppxManifest.xml") -Value $manifest -Encoding UTF8
 
 # Minimal 1x1 PNG assets (MSIX requires declared logo files to exist).

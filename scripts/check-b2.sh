@@ -25,7 +25,7 @@ fi
 if [[ -f "$TESTS/AiLauncher.Parity.Tests.csproj" ]]; then
   LOG="$(cd "$ROOT/cross" && dotnet test tests/AiLauncher.Parity.Tests/AiLauncher.Parity.Tests.csproj -v q --nologo 2>&1)"
   RC=$?
-  N="$(print -r -- "$LOG" | grep -oE '通过: +[0-9]+' | grep -oE '[0-9]+' | tail -1)"
+  N="$(print -r -- "$LOG" | grep -oE '(通过|Passed): +[0-9]+' | grep -oE '[0-9]+' | tail -1)"
   if [[ $RC -eq 0 && -n "$N" && "$N" -gt 0 ]]; then ok "Parity 逐条对齐（dotnet test，通过 $N 条）"
   else bad "Parity 逐条对齐（dotnet test，通过 ${N:-0} 条）"; print -r -- "$LOG" | tail -25; fi
 else
@@ -34,7 +34,7 @@ fi
 if [[ -f "$ROOT/cross/tests/AiLauncher.Core.Tests/AiLauncher.Core.Tests.csproj" ]]; then
   LOG="$(cd "$ROOT/cross" && dotnet test tests/AiLauncher.Core.Tests/AiLauncher.Core.Tests.csproj -v q --nologo 2>&1)"
   RC=$?
-  N="$(print -r -- "$LOG" | grep -oE '通过: +[0-9]+' | grep -oE '[0-9]+' | tail -1)"
+  N="$(print -r -- "$LOG" | grep -oE '(通过|Passed): +[0-9]+' | grep -oE '[0-9]+' | tail -1)"
   if [[ $RC -eq 0 && -n "$N" && "$N" -gt 0 ]]; then ok "Core 边界断言（dotnet test，通过 $N 条）"
   else bad "Core 边界断言（dotnet test，通过 ${N:-0} 条）"; print -r -- "$LOG" | tail -25; fi
 else

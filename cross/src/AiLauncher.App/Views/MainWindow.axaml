@@ -32,40 +32,40 @@
         <ItemsControl ItemsSource="{Binding Dirs}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:DirRowViewModel">
-              <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
+              <Grid ColumnDefinitions="150,*" ColumnSpacing="8" Margin="0,2">
                 <TextBlock Text="{Binding Label}" Width="150" VerticalAlignment="Center"
                            TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Dir}" />
-                <ItemsControl ItemsSource="{Binding Tools}">
+                <ItemsControl Grid.Column="1" ItemsSource="{Binding Tools}">
                   <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
-                      <StackPanel Orientation="Horizontal" Spacing="6" />
+                      <WrapPanel />
                     </ItemsPanelTemplate>
                   </ItemsControl.ItemsPanel>
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:ToolLaunchItem">
-                      <Button Content="{Binding Name}"
+                      <Button Content="{Binding Name}" Margin="0,0,6,2"
                               Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).LaunchToolCommand}"
                               CommandParameter="{Binding}" />
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
-              </StackPanel>
+              </Grid>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
 
         <!-- FR-2 其他目录：先选 CLI，再选目录启动（只选目录） -->
-        <StackPanel Orientation="Horizontal" Spacing="8">
-          <TextBlock Text="📂 其他目录" Width="150" VerticalAlignment="Center" />
-          <ComboBox ItemsSource="{Binding OtherTools}" SelectedItem="{Binding SelectedOtherTool, Mode=TwoWay}" Width="180">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+          <TextBlock Text="📂 其他目录" Width="110" VerticalAlignment="Center" />
+          <ComboBox Grid.Column="1" ItemsSource="{Binding OtherTools}" SelectedItem="{Binding SelectedOtherTool, Mode=TwoWay}" HorizontalAlignment="Stretch">
             <ComboBox.ItemTemplate>
               <DataTemplate x:DataType="core:ToolConfig">
                 <TextBlock Text="{Binding Name}" />
               </DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
-          <Button Content="选择目录并启动" Command="{Binding LaunchOtherDirCommand}" />
-        </StackPanel>
+          <Button Grid.Column="2" Content="选择目录并启动" Command="{Binding LaunchOtherDirCommand}" />
+        </Grid>
 
         <!-- FR-3 刷新 + 提示 -->
         <StackPanel Orientation="Horizontal" Spacing="8">
@@ -85,7 +85,7 @@
           <Button Content="选择文件…" Command="{Binding PickSourceFileCommand}" DockPanel.Dock="Right" Margin="6,0,0,0" />
           <Button Content="选择目录…" Command="{Binding PickSourceCommand}" DockPanel.Dock="Right" Margin="6,0,0,0" />
           <TextBox PlaceholderText="本地路径 或 user@host:路径" Text="{Binding Source, Mode=TwoWay}"
-                   GotFocus="OnSourceGotFocus" TextChanged="OnSourceTextChanged" KeyDown="OnFieldKeyDown" />
+                   GotFocus="OnSourceGotFocus" TextChanged="OnSourceTextChanged" LostFocus="OnFieldBlur" />
         </DockPanel>
 
         <!-- C04/C05/C06 目标路径 -->
@@ -95,7 +95,7 @@
           <Button Content="选择文件…" Command="{Binding PickTargetFileCommand}" DockPanel.Dock="Right" Margin="6,0,0,0" />
           <Button Content="选择目录…" Command="{Binding PickTargetCommand}" DockPanel.Dock="Right" Margin="6,0,0,0" />
           <TextBox PlaceholderText="本地路径 或 user@host:路径" Text="{Binding Target, Mode=TwoWay}"
-                   GotFocus="OnTargetGotFocus" TextChanged="OnTargetTextChanged" KeyDown="OnFieldKeyDown" />
+                   GotFocus="OnTargetGotFocus" TextChanged="OnTargetTextChanged" LostFocus="OnFieldBlur" />
         </DockPanel>
 
         <!-- C07/C08 连接串 -->
@@ -103,22 +103,22 @@
           <TextBlock Text="连接串" Width="56" VerticalAlignment="Center" DockPanel.Dock="Left" />
           <Button Content="解析" Command="{Binding ParseCommand}" DockPanel.Dock="Right" Margin="6,0,0,0" />
           <TextBox PlaceholderText="粘贴后点「解析」：user@host / ssh://… / host:port"
-                   Text="{Binding Connection, Mode=TwoWay}" TextChanged="OnConnectionTextChanged" KeyDown="OnFieldKeyDown" />
+                   Text="{Binding Connection, Mode=TwoWay}" TextChanged="OnConnectionTextChanged" LostFocus="OnFieldBlur" />
         </DockPanel>
 
         <!-- C09–C11 解析结果（只读展示，不是输入控件） -->
-        <StackPanel Orientation="Horizontal" Spacing="6">
+        <Grid ColumnDefinitions="Auto,Auto,*,Auto,1.4*,Auto,60" ColumnSpacing="4">
           <TextBlock Text="解析结果（只读）" FontSize="11" Foreground="Gray" VerticalAlignment="Center" />
-          <TextBlock Text="用户" FontSize="11" Foreground="Gray" VerticalAlignment="Center" Margin="8,0,0,0" />
-          <TextBox Text="{Binding User}" IsReadOnly="True" Width="120"
+          <TextBlock Grid.Column="1" Text="用户" FontSize="11" Foreground="Gray" VerticalAlignment="Center" Margin="8,0,0,0" />
+          <TextBox Grid.Column="2" Text="{Binding User}" IsReadOnly="True" MinWidth="0"
                    ToolTip.Tip="解析结果，只读；要换主机请改连接串再点「解析」" /> <!-- C09 -->
-          <TextBlock Text="主机" FontSize="11" Foreground="Gray" VerticalAlignment="Center" Margin="8,0,0,0" />
-          <TextBox Text="{Binding Host}" IsReadOnly="True" Width="150"
+          <TextBlock Grid.Column="3" Text="主机" FontSize="11" Foreground="Gray" VerticalAlignment="Center" Margin="8,0,0,0" />
+          <TextBox Grid.Column="4" Text="{Binding Host}" IsReadOnly="True" MinWidth="0"
                    ToolTip.Tip="解析结果，只读；要换主机请改连接串再点「解析」" /> <!-- C10 -->
-          <TextBlock Text="端口" FontSize="11" Foreground="Gray" VerticalAlignment="Center" Margin="8,0,0,0" />
-          <TextBox Text="{Binding Port}" IsReadOnly="True" Width="60"
+          <TextBlock Grid.Column="5" Text="端口" FontSize="11" Foreground="Gray" VerticalAlignment="Center" Margin="8,0,0,0" />
+          <TextBox Grid.Column="6" Text="{Binding Port}" IsReadOnly="True" Width="60"
                    ToolTip.Tip="解析结果，只读；要换主机请改连接串再点「解析」" /> <!-- C11 -->
-        </StackPanel>
+        </Grid>
 
         <!-- C15 高级选项折叠（D04 默认收起但值仍生效） -->
         <StackPanel Orientation="Horizontal" Spacing="8">
@@ -126,8 +126,8 @@
                   ToolTip.Tip="{Binding AdvancedSummary}" />
           <TextBlock Text="默认已开启，点开可改" FontSize="11" Foreground="Gray" VerticalAlignment="Center" />
         </StackPanel>
-        <StackPanel IsVisible="{Binding AdvancedVisible}" Spacing="8" Margin="16,0,0,0">
-          <StackPanel Orientation="Horizontal" Spacing="16">
+        <WrapPanel IsVisible="{Binding AdvancedVisible}" Margin="8,0,0,0">
+          <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,0,16,0">
             <CheckBox Content="保留属性" IsChecked="{Binding Preserve, Mode=TwoWay}" /> <!-- C12 -->
             <CheckBox Content="断点续传" IsChecked="{Binding Resume, Mode=TwoWay}" /> <!-- C13 -->
           </StackPanel>
@@ -137,32 +137,42 @@
                      ToolTip.Tip="MB/s，留空不限制；避免大文件占满专线。scp 降级时也生效，tar 流中转不生效" /> <!-- C14 -->
             <TextBlock Text="MB/s" FontSize="11" Foreground="Gray" VerticalAlignment="Center" />
           </StackPanel>
-        </StackPanel>
+        </WrapPanel>
 
         <!-- C16 开始拷贝 / C17 状态栏 -->
-        <StackPanel Orientation="Horizontal" Spacing="8">
+        <Grid x:Name="CopyActions" ColumnDefinitions="Auto,*" ColumnSpacing="8">
           <Button Content="开始拷贝" Command="{Binding StartCopyCommand}" IsEnabled="{Binding CanStartCopy}" />
-          <TextBlock Text="{Binding Status}" TextWrapping="Wrap" VerticalAlignment="Center" MaxWidth="580" />
-        </StackPanel>
+          <TextBlock Grid.Column="1" Text="{Binding Status}" TextWrapping="Wrap" VerticalAlignment="Center" />
+        </Grid>
 
         <!-- FR-7 免密主机联想候选（~/.ssh/config，点击或 ↑↓/回车/Tab/Esc） -->
-        <Border IsVisible="{Binding HostSuggestionsVisible}" BorderBrush="Gray" BorderThickness="1"
-                CornerRadius="4" Padding="4">
+        <Popup x:Name="HostPopup" ShouldUseOverlayLayer="True" TakesFocusFromNativeControl="False" Placement="Bottom" IsLightDismissEnabled="False" IsOpen="{Binding HostSuggestionsVisible, Mode=OneWay}">
+          <Border Background="{DynamicResource SystemControlBackgroundAltHighBrush}" BorderBrush="Gray" BorderThickness="1" CornerRadius="5" Padding="3">
+          <ScrollViewer MaxHeight="240" Width="320" Focusable="False">
           <ItemsControl ItemsSource="{Binding HostSuggestions}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:SuggestionRow">
-                <Button Content="{Binding Display}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).PickHostSuggestionCommand}"
-                        CommandParameter="{Binding Text}" />
+                <Button Content="{Binding Text}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                        Height="30" MinHeight="0" Focusable="False" Classes.active="{Binding Selected}" Click="PickSuggestion">
+                  <Button.Styles>
+                    <Style Selector="Button.active">
+                      <Setter Property="Background" Value="{DynamicResource SystemControlHighlightAccentBrush}" />
+                      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundChromeWhiteBrush}" />
+                    </Style>
+                  </Button.Styles>
+                </Button>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-        </Border>
+          </ScrollViewer>
+          </Border>
+        </Popup>
 
         <!-- F04/T05/T06：远端目录列表（浏览远端后逐项显示：目录 / 结尾点进下一层，文件点选为路径） -->
-        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding RemoteVisible}">
+        <StackPanel x:Name="BrowseActions" Orientation="Horizontal" Spacing="8" IsVisible="{Binding RemoteVisible}">
           <Button Content="选为远端路径" Command="{Binding UseRemoteDirCommand}" />
           <Button Content="上一级" Command="{Binding RemoteUpCommand}" />
+          <Button Content="取消" Command="{Binding CancelRemoteCommand}" />
         </StackPanel>
         <ItemsControl ItemsSource="{Binding Suggestions}" IsVisible="{Binding RemoteVisible}">
           <ItemsControl.ItemTemplate>

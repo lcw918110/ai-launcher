@@ -1,5 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Controls.Primitives;
+using Avalonia.VisualTree;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using AiLauncher.App.ViewModels;
@@ -34,6 +36,18 @@ public partial class MainWindow : Window
     // 平台快捷键语义：macOS ⌘，Win/Linux Ctrl（M02–M04 / K02）
     private void InitPlatformBehavior()
     {
+        AddHandler(KeyDownEvent, OnFieldKeyDown, RoutingStrategies.Tunnel);
+        Vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(MainViewModel.RemoteVisible) && Vm.RemoteVisible)
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => this.FindControl<StackPanel>("BrowseActions").BringIntoView(),
+                    Avalonia.Threading.DispatcherPriority.Loaded);
+            if ((e.PropertyName == nameof(MainViewModel.AdvancedVisible) && Vm.AdvancedVisible) ||
+                (e.PropertyName == nameof(MainViewModel.Status) && Vm.Status.StartsWith("限速")))
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => this.FindControl<Grid>("CopyActions").BringIntoView(),
+                    Avalonia.Threading.DispatcherPriority.Loaded);
+        };
+        Deactivated += (_, _) => Vm?.DismissHostSuggestions();
         var mod = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
         if (this.FindControl<MenuItem>("QuitItem") is { } quit) quit.InputGesture = new KeyGesture(Key.Q, mod);
         if (this.FindControl<MenuItem>("CopyItem") is { } copy) copy.InputGesture = new KeyGesture(Key.C, mod);
@@ -91,26 +105,50 @@ public partial class MainWindow : Window
     private void OnTargetGotFocus(object sender, FocusChangedEventArgs e) => Vm?.NoteFocus(false);
 
     // 输入变化 → 免密主机联想（去抖 0.15s 在 VM 内）；只认用户正在输入的框，程序回填不弹候选
-    private void OnSourceTextChanged(object sender, TextChangedEventArgs e)
-    { if (sender is TextBox { IsFocused: true }) Vm?.OnFieldEdited(TriggerField.source); }
-    private void OnTargetTextChanged(object sender, TextChangedEventArgs e)
-    { if (sender is TextBox { IsFocused: true }) Vm?.OnFieldEdited(TriggerField.target); }
-    private void OnConnectionTextChanged(object sender, TextChangedEventArgs e)
-    { if (sender is TextBox { IsFocused: true }) Vm?.OnFieldEdited(TriggerField.conn); }
+    private Popup Candidates => this.FindControl<Popup>("HostPopup");
+    private void Edited(object sender, TriggerField field)
+    {
+        if (sender is not TextBox { IsFocused: true } box) return;
+        Candidates.PlacementTarget = box;
+        Vm?.OnFieldEdited(field);
+    }
+    private void OnSourceTextChanged(object sender, TextChangedEventArgs e) => Edited(sender, TriggerField.source);
+    private void OnTargetTextChanged(object sender, TextChangedEventArgs e) => Edited(sender, TriggerField.target);
+    private void OnConnectionTextChanged(object sender, TextChangedEventArgs e) => Edited(sender, TriggerField.conn);
+    private void OnFieldBlur(object sender, RoutedEventArgs e) => Vm?.DismissHostSuggestions();
+    private void PickSuggestion(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: SuggestionRow row }) Accept(row.Text);
+    }
+    private void Accept(string value = null)
+    {
+        if (Candidates.PlacementTarget is not TextBox box || !box.IsFocused) return;
+        if (value is null) Vm.CommitHostSuggestion(); else Vm.PickHostSuggestionCommand.Execute(value);
+        box.SelectionStart = box.SelectionEnd = box.CaretIndex = box.Text?.Length ?? 0;
+    }
 
     // 候选框键盘：↑↓ 移动、Enter/Tab 采用、Esc 收起（原版 control(_:textView:doCommandBy:)）
     private void OnFieldKeyDown(object sender, KeyEventArgs e)
     {
         var vm = Vm;
-        if (vm is null || !vm.HostSuggestionsVisible) return;
+        if (vm is null || Candidates.PlacementTarget is not TextBox { IsFocused: true }) return;
+        if (e.Key == Key.Escape) { e.Handled = vm.HostSuggestionsVisible; vm.DismissHostSuggestions(); return; }
+        if (!vm.HostSuggestionsVisible || e.KeyModifiers != KeyModifiers.None) return;
         switch (e.Key)
         {
             case Key.Down: vm.MoveHostSuggestion(1); e.Handled = true; break;
             case Key.Up: vm.MoveHostSuggestion(-1); e.Handled = true; break;
             case Key.Enter:
-            case Key.Tab: vm.CommitHostSuggestion(); e.Handled = true; break;
-            case Key.Escape: vm.DismissHostSuggestions(); e.Handled = true; break;
+            case Key.Tab: Accept(); e.Handled = true; return;
+            default: return;
         }
+        // 连续方向键可能先于候选行完成布局；在布局后只滚动当前选中项。
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (Candidates.IsOpen)
+                Candidates.Child.GetVisualDescendants().OfType<Button>()
+                    .FirstOrDefault(b => b.DataContext is SuggestionRow { Selected: true })?.BringIntoView();
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     // 编辑菜单（M02–M04）：系统文本拷贝/粘贴/全选，作用于当前聚焦的输入框

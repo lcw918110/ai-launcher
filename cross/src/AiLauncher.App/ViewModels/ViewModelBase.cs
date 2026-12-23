@@ -2,7 +2,7 @@ using System.Windows.Input;
 
 namespace AiLauncher.App.ViewModels;
 
-public class ViewModelBase
+public class ViewModelBase : System.ComponentModel.INotifyPropertyChanged
 {
     public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
     protected void OnPropertyChanged(string name) => PropertyChanged?.Invoke(this, new(name));

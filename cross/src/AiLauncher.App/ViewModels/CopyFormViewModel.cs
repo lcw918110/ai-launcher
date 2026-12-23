@@ -34,7 +34,7 @@ public sealed class CopyFormViewModel : ViewModelBase
     private bool isBusy;                           // 直连探测期间禁用开始按钮
     private ParseTargetField lastFocused = ParseTargetField.none;
     private TriggerField lastEdited = TriggerField.none;
-    private DateTime lastPickAt = DateTime.MinValue;
+    private string pickedText;
     private TriggerField lastPickedField = TriggerField.none;
     private CancellationTokenSource suggestCts;
 
@@ -146,19 +146,17 @@ public sealed class CopyFormViewModel : ViewModelBase
         if (field == TriggerField.source) NoteFocus(true);
         else if (field == TriggerField.target) NoteFocus(false);
         if (field == TriggerField.none) return;
+        DismissHostSuggestions();
+        var echo = field == lastPickedField && pickedText == FieldText(field);
+        lastPickedField = TriggerField.none;
+        if (echo) return;
         lastEdited = field;
-        if (field == lastPickedField && (DateTime.UtcNow - lastPickAt).TotalMilliseconds < 400)
-        {
-            ClearHostSuggestions();
-            return;
-        }
-        suggestCts?.Cancel();
         var cts = new CancellationTokenSource();
         suggestCts = cts;
         _ = Task.Delay(150, cts.Token).ContinueWith(t =>
         {
             if (t.IsCanceled) return;
-            Post(() => RefreshHostSuggestions(field));
+            Post(() => { if (!cts.IsCancellationRequested && lastEdited == field) RefreshHostSuggestions(field); });
         }, TaskScheduler.Default);
     }
 
@@ -183,15 +181,16 @@ public sealed class CopyFormViewModel : ViewModelBase
         return list;
     }
 
-    private void RefreshHostSuggestions(TriggerField field)
-    {
-        var text = field switch
+    private string FieldText(TriggerField field) => field switch
         {
             TriggerField.source => Source,
             TriggerField.target => Target,
             TriggerField.conn => Connection,
             _ => "",
         };
+    private void RefreshHostSuggestions(TriggerField field)
+    {
+        var text = FieldText(field);
         var isPathField = field is TriggerField.source or TriggerField.target;
         var query = SshConfig.SuggestionQuery(isPathField, text);
         if (query.Length == 0) { ClearHostSuggestions(); return; }
@@ -227,7 +226,12 @@ public sealed class CopyFormViewModel : ViewModelBase
         PickHostSuggestion(HostSuggestions[hostSuggestionIndex].Text);
     }
 
-    public void DismissHostSuggestions() => ClearHostSuggestions();
+    public void DismissHostSuggestions()
+    {
+        suggestCts?.Cancel();
+        lastEdited = TriggerField.none;
+        ClearHostSuggestions();
+    }
 
     // 选中免密主机：按触发框填回，并补空的用户名/主机名（原版 applySSHHostToFields + buildFillPlan）
     public void PickHostSuggestion(string spec)
@@ -253,9 +257,8 @@ public sealed class CopyFormViewModel : ViewModelBase
         Status = $"已填入{filled} {spec}";
         DebugLog.Write($"[互拷] 免密机器带入: {spec} 触发框={filled}");
         lastPickedField = trigger;
-        lastPickAt = DateTime.UtcNow;
-        lastEdited = TriggerField.none;
-        ClearHostSuggestions();
+        pickedText = FieldText(trigger);
+        DismissHostSuggestions();
     }
 
     // C02/C05 选本地路径：目录与文件分开（源路径可能是单个文件）
@@ -309,12 +312,12 @@ public sealed class CopyFormViewModel : ViewModelBase
             return;
         }
         lastFocused = isSource ? ParseTargetField.source : ParseTargetField.target;
-        browsingIsSource = isSource;
         var start = await dialogs.PromptAsync("浏览远端目录",
             $"主机 {plan.HostSpec}\n输入远端起始路径，之后可逐层「进入下一层 / 上一级」", plan.StartPath);
         if (start is null) return; // 取消
         var path = start.Trim();
         if (path.Length == 0) path = "~";
+        browsingIsSource = isSource;
         RemoteStep(plan.HostSpec, path, plan.Note);
     }
 
@@ -324,7 +327,7 @@ public sealed class CopyFormViewModel : ViewModelBase
         isBrowsingRemote = true;
         browsingHost = hostSpec;
         browsingPath = path;
-        RemoteVisible = true;
+        RemoteVisible = false;
         Status = (note.Length == 0 ? "" : note + "；") +
                  $"正在列出远端目录…（{hostSpec}:{path}）"; // T04
         Suggestions.Clear();
@@ -350,6 +353,7 @@ public sealed class CopyFormViewModel : ViewModelBase
                     var e = line.Trim();
                     if (e.Length > 0) Suggestions.Add(e);
                 }
+                RemoteVisible = true;
                 Status = Suggestions.Count == 0
                     ? $"远端目录为空：{path}（可直接选为远端路径）"
                     : $"已列出 {path}：共 {Suggestions.Count} 项（目录以 / 结尾）";
@@ -397,6 +401,7 @@ public sealed class CopyFormViewModel : ViewModelBase
         }
         var withHost = browsingHost + ":" + full;
         if (browsingIsSource) Source = withHost; else Target = withHost;
+        CloseBrowser();
         Status = $"已选择远端路径 {full}"; // T06
         DebugLog.Write($"[互拷] 远端浏览选中 host={browsingHost} path={full}");
     }
@@ -408,6 +413,14 @@ public sealed class CopyFormViewModel : ViewModelBase
         var withHost = browsingHost + ":" + browsingPath;
         if (browsingIsSource) Source = withHost; else Target = withHost;
         Status = $"已选择远端路径 {browsingPath}";
+        CloseBrowser();
+    }
+
+    public void CloseBrowser()
+    {
+        RemoteVisible = false;
+        Suggestions.Clear();
+        browsingHost = browsingPath = "";
     }
 
     // 上一级：remoteParent（~ 与 / 到顶不动）
@@ -545,23 +558,29 @@ public sealed class CopyFormViewModel : ViewModelBase
     private void LaunchCopyScript(string cmd, string note, string logPath, CopyParams p,
         IReadOnlyList<string> pathPrepend)
     {
+        outcomeCts?.Cancel();
+        var offset = 0;
+        try { if (files.Exists(logPath)) offset = files.ReadText(logPath).Length; } catch { }
         Status = note;
         var report = terminal.Launch(platform.TempDirectory, cmd,
             new LaunchOptions(true, logPath, $"{p.Source} → {p.Target}", "",
                 new Dictionary<string, string>(), Array.Empty<string>(), pathPrepend));
-        if (!report.OpenSubmitted) { Status = report.OpenFailedNotice; return; }
-        BeginOutcomeWatch(report, logPath, note);
+        if (!report.OpenSubmitted)
+        {
+            Status = report.OpenFailedNotice;
+            if (report.ScriptPath.Length > 0) clipboard.SetText(report.ScriptPath);
+            NotifyBlocked("没能打开终端窗口", Status, report.ScriptPath);
+            return;
+        }
+        BeginOutcomeWatch(report, logPath, note, offset);
     }
 
     // 结果回收：每 2 秒轮询日志新增内容，把退出码写回状态栏（原版 beginOutcomeWatch + pollCopyOutcome）
-    private void BeginOutcomeWatch(LaunchReport report, string logPath, string baseStatus)
+    private void BeginOutcomeWatch(LaunchReport report, string logPath, string baseStatus, int offset)
     {
-        outcomeCts?.Cancel();
         var cts = new CancellationTokenSource();
         outcomeCts = cts;
         var token = cts.Token;
-        var offset = 0;
-        try { if (files.Exists(logPath)) offset = files.ReadText(logPath).Length; } catch { }
         var startedAt = DateTime.UtcNow;
         var hasStarted = false;
         DebugLog.Write($"[互拷] 开始回收结果: {logPath} 起始 offset={offset}");
@@ -592,7 +611,7 @@ public sealed class CopyFormViewModel : ViewModelBase
                         cts.Cancel();
                         DebugLog.Write($"[互拷] 结果回收: 退出码 {code} 日志 {name}");
                         var final = code == 0 ? CopyPlanner.CopyDoneText(name) : CopyPlanner.CopyFailText(code, name);
-                        Post(() => Status = final);
+                        Post(() => { if (outcomeCts == cts) Status = final; });
                         return;
                     }
 
@@ -625,6 +644,7 @@ public sealed class CopyFormViewModel : ViewModelBase
 
     private async void NotifyBlocked(string title, string notice, string scriptPath)
     {
+        if (scriptPath.Length == 0) { await dialogs.AlertAsync(title, notice, "好"); return; }
         var idx = await dialogs.AlertAsync(title, notice, "好", "在 Finder 中显示");
         if (idx == 1) dialogs.RevealInFinder(scriptPath);
     }
@@ -651,6 +671,7 @@ public sealed class CopyFormViewModel : ViewModelBase
 
     public void LoadLastCopy(string path = "")
     {
+        if (!string.IsNullOrEmpty(Source) || !string.IsNullOrEmpty(Target)) return;
         var p = path.Length > 0 ? path : memoryPath;
         if (p.Length == 0 || !files.Exists(p)) return;
         try

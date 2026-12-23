@@ -42,7 +42,8 @@ public class WindowsPlatformServices : IPlatformServices
 public static class DebugLog
 {
     public const int SizeLimit = 2 * 1024 * 1024;
-    public static string DefaultPath => Path.Combine(Path.GetTempPath(), "ai-launcher-debug.log");
+    public static string TestDirectory { get; set; }
+    public static string DefaultPath => Path.Combine(TestDirectory ?? Path.GetTempPath(), "ai-launcher-debug.log");
 
     public static void Write(string msg, string path = "")
     {
@@ -238,12 +239,21 @@ public class PosixTerminalLauncher : ITerminalLauncher
         var marker = opt.MarkerPath.Length > 0 ? opt.MarkerPath : LaunchVerdict.StartMarkerPath(script);
         var body = scripts.BuildCommandScript(cmdLine, opt.PathPrepend, opt.AutoCloseOnSuccess,
             opt.LogPath, opt.StartNote, marker);
-        File.WriteAllText(script, body + "\n; exit;\n");
         try
         {
-            runner.Run("/usr/bin/open", new[] { script });
+            using (var stream = new FileStream(script, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(stream)) writer.Write(body);
+#pragma warning disable CA1416 // POSIX adapter only; injected by Registration
+            File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+#pragma warning restore CA1416
+        }
+        catch { return LaunchReport.OpenFailed(""); }
+        try
+        {
+            var result = runner.Run("/usr/bin/open", new[] { script });
             CleanupOldLaunchFiles();
-            return LaunchReport.Submitted(script);
+            return result.ExitCode == 0 ? LaunchReport.Submitted(script) : LaunchReport.OpenFailed(script);
         }
         catch { CleanupOldLaunchFiles(); return LaunchReport.OpenFailed(script); }
     }
@@ -262,16 +272,18 @@ public class WindowsTerminalLauncher : ITerminalLauncher
     {
         var script = Path.Combine(Path.GetTempPath(), $"ai-launcher-{Guid.NewGuid():N}.ps1");
         var marker = opt.MarkerPath.Length > 0 ? opt.MarkerPath : LaunchVerdict.StartMarkerPath(script);
-        File.WriteAllText(script, scripts.BuildCommandScript(cmdLine, opt.PathPrepend,
-            opt.AutoCloseOnSuccess, opt.LogPath, opt.StartNote, marker));
-        var line = scripts.BuildLaunchLine(workingDir, "powershell.exe",
-            new[] { "-NoExit", "-NoProfile", "-File", script }, opt.Env);
         try
         {
-            runner.Run("wt.exe", new[] { "-w", "-1", "--startingDirectory", workingDir, "powershell.exe",
+            File.WriteAllText(script, scripts.BuildCommandScript(cmdLine, opt.PathPrepend,
+                opt.AutoCloseOnSuccess, opt.LogPath, opt.StartNote, marker), System.Text.Encoding.UTF8);
+        }
+        catch { return LaunchReport.OpenFailed(""); }
+        try
+        {
+            var result = runner.Run("wt.exe", new[] { "-w", "-1", "--startingDirectory", workingDir, "powershell.exe",
                 "-NoExit", "-NoProfile", "-File", script });
             PosixTerminalLauncher.CleanupOldLaunchFiles();
-            return LaunchReport.Submitted(script);
+            return result.ExitCode == 0 ? LaunchReport.Submitted(script) : LaunchReport.OpenFailed(script);
         }
         catch { PosixTerminalLauncher.CleanupOldLaunchFiles(); return LaunchReport.OpenFailed(script); }
     }

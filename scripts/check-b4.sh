@@ -27,11 +27,12 @@ if [[ -d "$APP" && -f "$CONTRACT" ]]; then
   else bad "契约编号缺实现:$MISSING"; fi
 
   # 自测真跑（不只编译）：app --selftest 必须 0 FAIL
-  if [[ -f "$APP/bin/Debug/net10.0/AiLauncher.App.dll" ]] || true; then
-    STLOG="$(cd "$ROOT/cross" && dotnet run --project src/AiLauncher.App/AiLauncher.App.csproj -- --selftest 2>&1)"
-    if [[ $? -eq 0 ]]; then ok "GUI 自测（app --selftest）"
-    else bad "GUI 自测（app --selftest）"; print -r -- "$STLOG" | tail -20; fi
-  fi
+  STLOG="$(cd "$ROOT/cross" && dotnet run --project src/AiLauncher.App/AiLauncher.App.csproj -- --selftest 2>&1)"
+  if [[ $? -eq 0 && "$STLOG" == *'自测: 0 FAIL'* && "$STLOG" == *'PASS |'* ]]; then ok "模型回归（app --selftest，非窗口验收）"
+  else bad "模型回归"; print -r -- "$STLOG" | tail -20; fi
+  PROBE="$(cd "$ROOT/cross" && dotnet run --no-build --project src/AiLauncher.App/AiLauncher.App.csproj -- --selftest --instance-probe 2>&1)"
+  if [[ $? -eq 0 && "$PROBE" == *'INSTANCE PASS'* ]]; then ok "双进程互斥及退出后重开"
+  else bad "单实例回归"; print -r -- "$PROBE" | tail -10; fi
 
   # 接线：每个 Button 的 Command 绑定必须在 ViewModel 有对应 ICommand 属性
   BUTTONS="$(grep -rhoE 'Command="\{Binding [A-Za-z0-9_]+\}"' "$APP" --include='*.axaml' | sed -E 's/.*Binding ([A-Za-z0-9_]+).*/\1/' | sort -u)"
@@ -50,8 +51,10 @@ fi
 # 全量 dotnet 测试：必须真实跑出通过条数（没有测试 SDK 时 dotnet test 会静默返回 0，绝不能只信退出码）
 LOG="$(cd "$ROOT/cross" && dotnet test tests/AiLauncher.Core.Tests/AiLauncher.Core.Tests.csproj -v q --nologo 2>&1 && dotnet test tests/AiLauncher.Parity.Tests/AiLauncher.Parity.Tests.csproj -v q --nologo 2>&1 && dotnet test tests/AiLauncher.Platform.Tests/AiLauncher.Platform.Tests.csproj -v q --nologo 2>&1)"
 RC=$?
-TOTAL="$(print -r -- "$LOG" | grep -oE '通过: +[0-9]+' | grep -oE '[0-9]+' | awk '{s+=$1} END {print s+0}')"
-if [[ $RC -eq 0 && "$TOTAL" -ge 80 ]]; then ok "全量 dotnet 测试（通过 $TOTAL 条）"
+COUNTS="$(print -r -- "$LOG" | grep -oE '(通过|Passed): +[0-9]+' | grep -oE '[0-9]+')"
+TOTAL="$(print -r -- "$COUNTS" | awk '{s+=$1} END {print s+0}')"
+SUITES="$(print -r -- "$COUNTS" | awk '$1>0 {n++} END {print n+0}')"
+if [[ $RC -eq 0 && "$SUITES" -eq 3 && "$TOTAL" -ge 80 ]]; then ok "全量 dotnet 测试（3 套，共通过 $TOTAL 条）"
 else bad "全量 dotnet 测试（通过 ${TOTAL:-0} 条）"; print -r -- "$LOG" | tail -20; fi
 
 say "----"

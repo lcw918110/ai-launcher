@@ -14,7 +14,7 @@ public sealed class PlatformServices
     public IFileSystem Files { get; }
     public IConfigStore Config { get; }
 
-    private PlatformServices(IPlatformServices platform, ITerminalLauncher terminal,
+    public PlatformServices(IPlatformServices platform, ITerminalLauncher terminal,
         IScriptBuilder scripts, IToolchainAdapter toolchain, IProcessRunner runner,
         IFileSystem files, IConfigStore config)
     {

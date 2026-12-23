@@ -14,6 +14,12 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            if (desktop.Args?.Contains("--ui-selftest") == true)
+            {
+                WindowChecks.Start(desktop);
+                base.OnFrameworkInitializationCompleted();
+                return;
+            }
             if (OperatingSystem.IsMacOS())
             {
                 // 非功能：关窗不退出进程，点 Dock 图标可再打开
@@ -31,6 +37,8 @@ public partial class App : Application
             {
                 desktop.MainWindow = new MainWindow();
             }
+            if (desktop.Args?.Contains("--preview-build") == true)
+                desktop.MainWindow.Title += " · 跨平台验收版";
         }
         base.OnFrameworkInitializationCompleted();
     }

@@ -3,12 +3,24 @@
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/artifacts"
+if [[ ${1:-} == --isolated ]]; then
+  OUT=$(mktemp -d "$ROOT/artifacts/mac-check.XXXXXXXX")
+  print "隔离产物：$OUT"
+  dotnet publish "$ROOT/src/AiLauncher.App/AiLauncher.App.csproj" -c Release -r osx-arm64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -warnaserror -o "$OUT/app-osx-arm64" --nologo -v q
+fi
 PUB="$OUT/app-osx-arm64"
 APP="$OUT/AI启动器-cross.app"
 DMG="$OUT/ai-launcher-cross-macos.dmg"
 [[ -d "$PUB" ]] || { echo "先跑 build-all.sh" >&2; exit 1; }
 
-rm -rf "$APP"
+if [[ -d "$APP" ]]; then
+  active=$(/usr/bin/lsappinfo find "bundlepath=$APP")
+  if [[ -n "$active" ]]; then
+    print -u2 '构建目录内的应用正在运行，已阻止覆盖。'; exit 3
+  fi
+  [[ ! -L "$APP" && -f "$APP/Contents/Info.plist" ]] || exit 2
+  mv "$APP" "$(mktemp -d "$OUT/.prior-build.XXXXXXXX")/previous.bundle"
+fi
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp -R "$PUB/." "$APP/Contents/MacOS/"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
@@ -34,7 +46,7 @@ if security find-identity -v -p codesigning 2>/dev/null | grep -q .; then
 else
   codesign --force --deep --entitlements "$ENT" --sign - "$APP" 2>/dev/null || true
 fi
-codesign --verify --deep --strict "$APP" 2>/dev/null || true
+codesign --verify --deep --strict "$APP"
 
 # 真机闸门：签名后的 app 必须真的能启动并跑过自测 + 原生库加载（静态检查抓不到 JIT/库校验问题）
 if "$APP/Contents/MacOS/AiLauncher.App" --selftest >/dev/null 2>&1 \
@@ -45,6 +57,12 @@ else
   exit 1
 fi
 
+# 在登录桌面上运行真实窗口回归，不能用纯 VM 断言代替。
+if [[ -z "${CI:-}" && "$(stat -f %Su /dev/console)" == "$(id -un)" ]]; then
+  "$APP/Contents/MacOS/AiLauncher.App" --ui-selftest
+fi
+# 禁止将仅能运行模型自测、不能安全原位升级的版本打进 DMG。
+python3 "$ROOT/scripts/check-upgrade.py" "$APP"
 rm -f "$DMG"
 hdiutil create -volname "AI启动器-cross" -srcfolder "$APP" -ov -format UDZO "$DMG" >/dev/null
 echo "macOS 打包完成：$APP / $DMG"

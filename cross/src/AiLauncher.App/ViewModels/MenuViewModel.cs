@@ -114,6 +114,7 @@ public sealed class MenuViewModel : ViewModelBase
             t.Env, t.Args, config.PathPrepend));
         if (!report.OpenSubmitted)
         {
+            if (report.ScriptPath.Length > 0) clipboard.SetText(report.ScriptPath);
             Status = report.OpenFailedNotice;
             NotifyBlocked("没能打开终端窗口", report.OpenFailedNotice, report.ScriptPath);
             return;
@@ -154,6 +155,7 @@ public sealed class MenuViewModel : ViewModelBase
     // 被拦下时用我们自己的弹窗替代那个看不懂的系统提示：说清原因，并给出「在 Finder 中显示」
     private async void NotifyBlocked(string title, string notice, string scriptPath)
     {
+        if (scriptPath.Length == 0) { await dialogs.AlertAsync(title, notice, "好"); return; }
         var idx = await dialogs.AlertAsync(title, notice, "好", "在 Finder 中显示");
         if (idx == 1) dialogs.RevealInFinder(scriptPath);
     }
